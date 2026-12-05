@@ -3,8 +3,11 @@ title: Research workbench
 owner: astra
 stage: shipped
 next: —
-last_updated: 2026-09-20
+created_date: 2026-09-20
+updated_date: 2026-09-20
 status: Accepted
+feature: research-workbench
+doc_role: overview
 type: design
 summary: Research workbench implementation contract.
 tags: [research-workbench]

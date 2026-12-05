@@ -1,8 +1,11 @@
 ---
 title: Dashboard layout and state contract
 owner: astra
-last_updated: 2026-09-20
+created_date: 2026-09-20
+updated_date: 2026-09-20
 status: Accepted
+feature: user-interface
+doc_role: design
 type: design
 summary: Dashboard layout and state contract implementation contract.
 tags: [research-workbench]

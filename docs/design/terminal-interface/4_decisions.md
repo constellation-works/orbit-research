@@ -1,7 +1,8 @@
 ---
 title: Terminal Interface — Decisions
 owner: codex
-last_updated: 2026-09-20
+created_date: 2026-09-20
+updated_date: 2026-09-20
 status: Draft
 feature: terminal-interface
 doc_role: decisions

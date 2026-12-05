@@ -1,7 +1,8 @@
 ---
 title: Terminal Interface — Design
 owner: codex
-last_updated: 2026-09-25
+created_date: 2026-09-20
+updated_date: 2026-09-25
 status: Draft
 feature: terminal-interface
 doc_role: design

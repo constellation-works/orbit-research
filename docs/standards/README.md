@@ -10,14 +10,15 @@ fails CI on any edit; changes come only from a re-sync.
 
 | Standard | Version | Title | Rules |
 |---|---|---|---|
-| STD-11 | 3 | Agent context files — skills and instruction files loaded by an agent harness | [STD-11-agent-context/STD-11.md](STD-11-agent-context/STD-11.md) |
+| STD-06 | 5 | Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated feature board, admitted decisions, and tasks tagged with their feature | [STD-06-design-docs-and-feature-tracking/STD-06.md](STD-06-design-docs-and-feature-tracking/STD-06.md) |
+| STD-11 | 6 | Agent context files — skills and instruction files loaded by an agent harness | [STD-11-agent-context/STD-11.md](STD-11-agent-context/STD-11.md) |
 
 Each standard is a directory. `STD-nn.md` holds its rules, where they apply and how to
 deviate: read it first. `why.md` explains each rule, `checks.md` names the gate that
 enforces it, `exemplars.md` points at worked examples in Orbit, and `CHANGELOG.md`
 records its versions.
 
-Source: the constellation umbrella `docs/standards/` at commit `1c9e7e77b593c501f7decd0d286adcee523c7809`.
+Source: the constellation umbrella `docs/standards/` at commit `daefb386f479166667f4d634cb527786eaea5447`.
 
 ## Normative
 

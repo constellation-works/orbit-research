@@ -3,7 +3,8 @@ title: Terminal Interface — Overview
 owner: codex
 stage: shipped
 next: Settle the open questions in 3_vision.md (detail layout, lineage, enforcement)
-last_updated: 2026-09-20
+created_date: 2026-09-20
+updated_date: 2026-09-20
 status: Draft
 feature: terminal-interface
 doc_role: overview

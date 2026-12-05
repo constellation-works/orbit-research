@@ -3,8 +3,11 @@ title: Research dashboard design
 owner: astra
 stage: parked
 next: Standalone dashboard removed; superseded by the four read-only Orbit plugin panels, kept for history
-last_updated: 2026-09-20
+created_date: 2026-09-20
+updated_date: 2026-09-20
 status: Accepted
+feature: user-interface
+doc_role: overview
 type: design
 summary: Research dashboard design implementation contract.
 tags: [research-workbench]
