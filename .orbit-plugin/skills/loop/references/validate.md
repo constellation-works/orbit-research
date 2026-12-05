@@ -27,7 +27,7 @@ read from that base, so a change the run commits itself is still the run's chang
 | `contract_changed` | `_scripts/schema.json` differs from the base | Restore it. A schema change is its own commit on the primary checkout, outside a run |
 | `corpus_invalid` | The corpus fails `research check` | Run `research check` and fix what it lists |
 
-Fix the cause and rerun the job. Do not edit around the gate.
+Fix the cause and rerun the job; follow the [validate rule](../SKILL.md#the-loop).
 
 Inputs whose bytes are not in the checkout are reported as `unverified_inputs`, not as
 findings: data bytes are never committed, so only the manifest travels.

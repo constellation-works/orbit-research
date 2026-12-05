@@ -27,7 +27,7 @@ investigated outside a job, is not listed.
 The panel calls Orbit once or twice per delivered result, each call cut off after 5
 seconds and the whole panel after 20, and counts a result as accepted only by the check
 `assess` applies: the full acceptance artifact, naming that result and its current
-README. It never guesses.
+README.
 
 One deliberate exception: once a live read confirmed an acceptance, the panel keeps a
 small file for that exact (result, task, README) under

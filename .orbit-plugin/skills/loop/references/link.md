@@ -2,8 +2,8 @@
 
 ## Plan shapes
 
-`plan` drafts a task (title, description, acceptance criteria, `context_files`) for a
-reserved R and creates nothing, in the corpus or in Orbit.
+For a reserved R, use [`plan`](../SKILL.md#the-loop); its draft includes title,
+description, acceptance criteria and `context_files`.
 
 - `--shape investigation` needs `--objective`. One task owns the whole R directory.
 - `--shape contribution` needs `--unit <name>` and `--objective`. The task owns the
@@ -15,8 +15,8 @@ reserved R and creates nothing, in the corpus or in Orbit.
 
 ## Link scope
 
-`link`'s input is the plan's JSON object plus `research_id` and `request_key`. The
-task's scope is the plan's `context_files`: the R directory for an investigation, one
+Use the [`link` input](../SKILL.md#the-loop). The task's scope is the plan's
+`context_files`: the R directory for an investigation, one
 unit's `code/<unit>/` and `artifacts/<unit>/` for a contribution, the R's README and
 manifest for a synthesis.
 

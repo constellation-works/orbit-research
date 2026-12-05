@@ -65,5 +65,3 @@ map. The bundled schema maps `supports` to `supported`, `refutes` to `refuted` a
   `supports` leaves the status `inconclusive`.
 - An assessment of an earlier revision never changes the status.
 - A `dropped` hypothesis stays dropped.
-
-Every assessment stays recorded.

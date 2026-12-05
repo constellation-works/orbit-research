@@ -2,10 +2,9 @@
 
 ## Operator capability
 
-The plugin's mutating tools, `link` and `accept`, are refused for callers without
-operator capability, and an agent inside a run is not one. From a local shell in the
-corpus checkout (the Orbit workspace), set `ORBIT_OPERATOR=1` for that one command,
-Orbit's explicit and audited override:
+For [`link` and `accept` operator capability](../SKILL.md#the-loop), use a local
+shell in the corpus checkout (the Orbit workspace); an agent inside a run lacks it.
+Set `ORBIT_OPERATOR=1` for that one command as Orbit's explicit and audited override:
 
 ```sh orbit
 cd "$corpus"
