@@ -1,6 +1,8 @@
 ---
 title: Research workbench
 owner: astra
+stage: shipped
+next: —
 last_updated: 2026-09-20
 status: Accepted
 type: design

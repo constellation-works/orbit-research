@@ -33,6 +33,7 @@ jobs:
       - run: git diff --check
       - run: sh docs/standards/check.sh
       - run: ./scripts/check-agent-context.sh --self-test
+      - run: python3 scripts/generate-feature-board.py --check
 
   portability:
     name: Test (${{ matrix.os }})

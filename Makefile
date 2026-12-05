@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build install check test crate-test fmt fmt-check clippy check-dependency-direction ci clean
+.PHONY: help build install check test crate-test fmt fmt-check clippy check-dependency-direction feature-board ci clean
 
 CARGO ?= cargo
 CARGO_TARGET_DIR ?= target
@@ -34,6 +34,7 @@ help:
 	@echo "  make fmt-check                   Check Rust formatting"
 	@echo "  make clippy                      Lint all CLI targets with warnings denied"
 	@echo "  make check-dependency-direction  Enforce the accepted crate graph"
+	@echo "  make feature-board               Regenerate docs/design/FEATURES.md"
 	@echo "  make ci                          Alias for the complete required gate"
 	@echo "  make clean                       Clean Cargo build artifacts"
 
@@ -69,6 +70,9 @@ clippy:
 
 check-dependency-direction:
 	./scripts/check-dependency-direction.sh --self-test
+
+feature-board:
+	python3 scripts/generate-feature-board.py
 
 ci: test
 	git diff --check
