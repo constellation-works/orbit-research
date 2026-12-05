@@ -1,7 +1,7 @@
 ---
 title: Canonical records and execution contracts
 owner: astra
-last_updated: 2026-09-20
+last_updated: 2026-12-05
 status: Accepted
 type: design
 summary: Canonical records and execution contracts implementation contract.
@@ -10,11 +10,11 @@ tags: [research-workbench]
 
 # Contracts
 
-> **Partially superseded (2026-09-27):** the "Orbit backend" and "Result
+> **Historical note (2026-09-27):** the "Orbit backend" and "Result
 > acceptance" sections below describe the CLI adapter and agent-supplied
 > receipt model, both removed. Orbit owns dispatch/status/cancel through its
 > own native commands. `validate` is the plugin's delivery gate (see "Delivery
-> gate" below); `accept` returns as a plugin tool in a later slice. See the
+> gate" below); `accept` is a plugin tool. See the
 > constellation `operations/research/orbit-research-plugin.md` spec. The
 > canonical corpus and writes/recovery sections are unaffected.
 

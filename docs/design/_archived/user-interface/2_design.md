@@ -2,8 +2,8 @@
 title: Dashboard layout and state contract
 owner: astra
 created_date: 2026-09-20
-updated_date: 2026-09-20
-status: Accepted
+updated_date: 2026-12-05
+status: Deprecated
 feature: user-interface
 doc_role: design
 type: design
@@ -13,10 +13,9 @@ tags: [research-workbench]
 
 # Layout and state
 
-> **Superseded (2026-09-27):** the standalone dashboard (`orbit-research-web`) this
-> layout describes is removed. Research views are now four read-only Orbit plugin
-> panels (README, ARCHITECTURE.md); see the constellation `operations/research/orbit-research-plugin.md`
-> spec. Kept for history, not evidence of a current surface.
+> **Archived history:** the standalone dashboard (`orbit-research-web`) this
+> layout describes was removed; research views are four read-only Orbit plugin
+> panels. Not evidence of a current surface.
 
 Use a stable sidebar, concise page header, tag/search controls and a readable record
 list/detail layout. Responsive layouts collapse navigation and stack detail; do not

@@ -4,7 +4,7 @@ owner: codex
 stage: shipped
 next: Settle the open questions in 3_vision.md (detail layout, lineage, enforcement)
 created_date: 2026-09-20
-updated_date: 2026-09-20
+updated_date: 2026-12-05
 status: Draft
 feature: terminal-interface
 doc_role: overview
@@ -21,7 +21,7 @@ related_artifacts: [DANI-10580]
 Terminal Interface owns what `orbit-research` writes to stdout and stderr: help,
 list layout, detail views, output modes, styling and errors. This adapts the Orbit
 repository's terminal-interface design to canonical research records. It shares
-vocabulary with the [dashboard](../user-interface/1_overview.md), not rendering
+vocabulary with the [archived dashboard](../_archived/user-interface/1_overview.md), not rendering
 code. Core owns research operations; CLI owns their presentation.
 
 ## 1. Motivation

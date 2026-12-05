@@ -2,7 +2,7 @@
 title: Research Application — Design
 owner: codex
 created_date: 2026-09-20
-updated_date: 2026-09-20
+updated_date: 2026-12-05
 status: Draft
 feature: research-workbench
 doc_role: design
@@ -16,8 +16,8 @@ related_artifacts: [DANI-10590]
 
 # Research Application — Design
 
-> **Partially superseded (2026-09-27):** `orbit-research-web` and the Orbit CLI
-> adapter (`Core -> external Orbit CLI`) described below are removed; Core no
+> **Historical note (2026-09-27):** `orbit-research-web` and the Orbit CLI
+> adapter (`Core -> external Orbit CLI`) described below were removed; Core no
 > longer owns backend admission, execution correlation or receipt acceptance.
 > See [ARCHITECTURE.md](../../../ARCHITECTURE.md) for the current four-crate
 > graph and the constellation `operations/research/orbit-research-plugin.md`
@@ -27,7 +27,7 @@ related_artifacts: [DANI-10590]
 This document describes application and persistence ownership. [DANI-10590]
 separates Store mechanics and makes snapshot and recovery semantics explicit.
 
-## 1. Crate Boundaries (superseded — see the note above)
+## 1. Crate Boundaries (historical — see the note above)
 
 ```text
 CLI (composition) -> Core -> Store

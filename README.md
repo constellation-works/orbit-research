@@ -86,7 +86,7 @@ and never touches records or history. `research plan` takes `--shape investigati
 
 - [Architecture](ARCHITECTURE.md): crates, module ownership, plugin transport, panels.
 - [Research contracts](docs/design/research-workbench/specs/contracts.md) and
-  [workbench design](docs/design/research-workbench/1_overview.md). Both are
-  partly superseded; see the note at the top of each.
+  [workbench design](docs/design/research-workbench/1_overview.md). Both carry a
+  historical note at the top marking the removed surfaces.
 - [Terminal design](docs/design/terminal-interface/2_design.md): output, errors, compatibility.
-- The standalone dashboard design (`docs/design/user-interface/`) is superseded by the plugin panels.
+- The standalone dashboard design (`docs/design/_archived/user-interface/`) was removed; the plugin panels replace it.

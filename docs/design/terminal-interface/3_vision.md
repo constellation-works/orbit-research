@@ -2,7 +2,7 @@
 title: Terminal Interface — Vision
 owner: codex
 created_date: 2026-09-20
-updated_date: 2026-09-20
+updated_date: 2026-12-05
 status: Draft
 feature: terminal-interface
 doc_role: vision
@@ -44,7 +44,7 @@ migration tasks and execution-status palette belong to Orbit, not this repositor
 ### Existing Research Surfaces
 
 The [research workbench](../research-workbench/1_overview.md) and
-[dashboard](../user-interface/1_overview.md) define the scientific record and
+[archived dashboard](../_archived/user-interface/1_overview.md) define the scientific record and
 interaction boundaries. CLI presentation must not create a second scientific
 schema or infer assessments from run outcomes.
 
