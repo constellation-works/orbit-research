@@ -4,8 +4,8 @@ Core owns research application policy and composition. Follow the repository [ar
 
 ## Rules
 
-- Use local research types. Do not import Orbit utilities, types or implementation crates.
-- Persistence belongs in Store, passive shared values in Common, transport protocols in CLI; see [Core module ownership](../../ARCHITECTURE.md#core-module-ownership).
-- Orbit owns execution, dispatch and cancellation directly; this crate never shells out to Orbit.
+- Use local research types; import no Orbit utilities, types, or implementation crates.
+- Keep persistence in Store, passive shared values in Common, and transport protocols in CLI; see [Core module ownership](../../ARCHITECTURE.md#core-module-ownership).
+- Leave execution, dispatch, and cancellation to Orbit; never shell out to it from this crate.
 - Keep scientific support separate from execution success.
-- The crate bundles no data. The plugin's skill, job and activities live under `.orbit-plugin/`, not here.
+- Bundle no data in this crate; keep the plugin's skill, job, and activities under `.orbit-plugin/`, not here.
