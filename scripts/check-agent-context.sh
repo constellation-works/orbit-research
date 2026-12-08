@@ -8,7 +8,7 @@ usage: scripts/check-agent-context.sh [--self-test] [--root DIR] [-h|--help]
 Checks repository instruction files (AGENTS.md, CLAUDE.md, GEMINI.md) against
 STD-11@3 §§R11, R16, R17, R20, and R25:
   - §R11: bullets, steps, and paragraphs <= 500 characters outside fences,
-          tables, and constellation-standards managed blocks;
+          tables, and constellation-standards or canon managed blocks;
   - §R17: relative Markdown links and backticked repository paths resolve;
   - §R20: AGENTS.md is a regular file per directory; CLAUDE.md/GEMINI.md are
           symlinks to it or files starting with '@AGENTS.md';
@@ -71,8 +71,9 @@ import tempfile
 from pathlib import Path
 
 INSTRUCTION_NAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")
-MANAGED_BEGIN = "<!-- constellation-standards:begin -->"
-MANAGED_END = "<!-- constellation-standards:end -->"
+# The plugin's sync wrote the first pair; canon's format-2 sync writes the second.
+MANAGED_BEGINS = ("<!-- constellation-standards:begin -->", "<!-- canon:begin -->")
+MANAGED_ENDS = ("<!-- constellation-standards:end -->", "<!-- canon:end -->")
 
 FENCE_OPEN_RE = re.compile(r"^(```+[^`]*|~~~.*)$")
 HEADING_OR_TABLE_RE = re.compile(r"^[ \t]*(?:#|\|)")
@@ -185,12 +186,12 @@ def check_paragraph_lengths(rel_path: str, text: str) -> list[str]:
             if line == "---":
                 fm = False
             continue
-        if MANAGED_BEGIN in line:
+        if any(marker in line for marker in MANAGED_BEGINS):
             flush()
             managed = True
             continue
         if managed:
-            if MANAGED_END in line:
+            if any(marker in line for marker in MANAGED_ENDS):
                 managed = False
             continue
 
@@ -472,9 +473,9 @@ def run_self_tests() -> None:
                     "|---|---|",
                     "| k | " + ("y" * 600) + " |",
                     "",
-                    MANAGED_BEGIN,
+                    MANAGED_BEGINS[1],
                     "Managed " + ("z" * 600),
-                    MANAGED_END,
+                    MANAGED_ENDS[1],
                     "",
                 ]
             ),
