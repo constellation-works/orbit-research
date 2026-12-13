@@ -1,0 +1,6 @@
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml 0.2.11 is unmaintained and has no patched release; it is pulled in by deprecated serde_yaml, which still handles YAML frontmatter. Keep this maintenance-only exception until serde_yaml is migrated to a maintained parser after compatibility review." },
+]

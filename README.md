@@ -52,6 +52,9 @@ make test        # required gate
 make install     # release build to ~/.local/bin (INSTALL_BIN_DIR, INSTALL_PROFILE=debug, BUILD_BUDGET)
 ```
 
+CI also runs `cargo deny check advisories`; `deny.toml` records the temporary
+`unsafe-libyaml` exception and its removal condition.
+
 The plugin runs only the binary bundled next to its launcher. Bundle it before
 `orbit plugin add .`. Neither `add` nor `upgrade` builds the binary, so after an
 upgrade bundle it again into the install path that `orbit plugin show research` prints:
