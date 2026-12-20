@@ -12,6 +12,7 @@ A local research workbench for canonical Observatory Markdown records, with a CL
 - Don't add cross-crate dependencies without updating [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - Obtain Daniel's explicit authorization before bumping versions, tagging releases, or publishing packages; general implementation or merge approval authorizes none of these.
 - Update affected docs in the same PR as the code. Stale docs are a review blocker.
+- Never commit secrets: not in code, docs, records, commit messages or filenames.
 
 ## Gates
 
