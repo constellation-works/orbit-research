@@ -8,12 +8,12 @@ This directory holds read-only copies of the standards this repository adopts fr
 
 | Standard | Version | Title | Rules |
 |---|---|---|---|
-| STD-06 | 6 | Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated feature board, admitted decisions, and tasks tagged with their feature | [STD-06-design-docs-and-feature-tracking/STD-06.md](STD-06-design-docs-and-feature-tracking/STD-06.md) |
-| STD-11 | 6 | Agent context files — skills and instruction files loaded by an agent harness | [STD-11-agent-context/STD-11.md](STD-11-agent-context/STD-11.md) |
+| STD-06 | 8 | Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated feature board, admitted decisions, and tasks tagged with their feature | [STD-06-design-docs-and-feature-tracking/STD-06.md](STD-06-design-docs-and-feature-tracking/STD-06.md) |
+| STD-11 | 7 | Agent context — skills, instruction files, and any context an agent rereads | [STD-11-agent-context/STD-11.md](STD-11-agent-context/STD-11.md) |
 
 Each standard is a directory. `STD-nn.md` holds its rules, where they apply and how to deviate: read it first. `why.md` explains each rule, `checks.md` names what enforces it, `exemplars.md` gives worked examples, `CHANGELOG.md` records its versions, and `rules.toml` indexes its rules.
 
-Source: `https://github.com/constellation-works/constellation-hub.git` at commit `6116894bbeebf036a208728562c2869c5f355968`; `canon.lock` records each standard's pin.
+Source: `https://github.com/constellation-works/constellation-hub.git` at commit `df8da5b1e85729ee000074b4dc5f6ca7f39d4556`; `canon.lock` records each standard's pin.
 
 ## Normative
 
