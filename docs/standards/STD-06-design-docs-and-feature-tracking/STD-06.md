@@ -3,11 +3,11 @@ id: STD-06-design-docs-and-feature-tracking
 title: Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated feature board, admitted decisions, and tasks tagged with their feature
 summary: Normative rules for how a project keeps feature designs and knows where each feature stands — one docs/design/<feature>/ folder scaffolded with an overview, a design and a decisions doc, required frontmatter, a `stage` and `next` on the overview kept apart from the doc's approval `status`, a generated and CI-checked feature board, decision entries admitted only when they explain surprising code or govern future choices, and every implementation task tagged with its feature slug so live progress is read from the tracker; follow it in any project with design docs.
 tags: [standard, docs]
-version: 6
+version: 8
 status: active
 concern: "Is the design recorded where and how the next reader will look for it?"
 created_date: 2026-10-25
-updated_date: 2026-12-08
+updated_date: 2026-12-19
 last_validated: 2026-10-25
 related: [STD-04-testing-and-verification]
 binds:
@@ -39,7 +39,7 @@ This standard is a directory. This file holds the binding text: the rules, where
 ### Where designs live
 
 - **R1.** Each designed feature MUST have exactly one folder, `docs/design/<feature>/`. The slug is lowercase, hyphenated and singular, and it MUST NOT be renamed while tasks carry it (§R12); a rename retags every open task in the same change.
-- **R2.** Each designed feature MUST keep its own folder under docs/design/<feature>/ and scaffold 1_overview.md, 2_design.md and 4_decisions.md from the start; 3_vision.md is optional. Keep these documents filled and current as the feature progresses. The only permitted top-level numbered files are those four; mechanism documents belong under specs/ and lookup material under references/. An empty 4_decisions.md is permitted until a decision entry qualifies under R10. Migrate existing 1_scope.md documents to this format, preserving their substance.
+- **R2.** Each designed feature MUST keep its own folder under docs/design/<feature>/ and scaffold 1_overview.md, 2_design.md and 4_decisions.md from the start. The project's whole-design folder, `docs/design/0-<project>/`, MUST also keep 3_vision.md, and a feature whose direction is not yet settled SHOULD keep one; elsewhere it is optional. A vision draws the high-level picture of where the work is heading. It MUST NOT hold sections on the intended audience, non-goals, a definition of done, the smallest proof or the signals that would change course: those belong in the overview or the design. Keep these documents filled and current as the feature progresses. The only permitted top-level numbered files are those four; mechanism documents belong under specs/ and lookup material under references/. An empty 4_decisions.md is permitted until a decision entry qualifies under R10. Migrate existing 1_scope.md documents to this format, preserving their substance.
 - **R3.** A feature folder MUST NOT hold a `README.md`, roadmap, changelog or tutorial, or any top-level file other than the four numbered files §R2 permits. Roadmaps live in the tracker, changelogs in git, tutorials in user docs.
 
 ### Frontmatter and stage
@@ -56,6 +56,7 @@ This standard is a directory. This file holds the binding text: the rules, where
 - **R6.** The entry doc MUST carry `next`: one line, at most about 100 characters, naming what has to happen next and the task that does it when one exists. A `shipped` feature with nothing pending uses `—`; a `parked` one says why.
 - **R7.** `stage` and `next` MUST change in the same change that moves the feature: the change that approves the first implementation task, lands the last committed slice, or parks the work. Design approval alone does not move a feature to `building`.
 - **R8.** Body text MUST NOT contradict `stage`. A new doc SHOULD NOT carry a prose status banner at all; an existing banner is corrected or removed when the stage changes.
+- **R18.** The entry doc MUST carry `id`, a permanent design number `DS-nn`, given once in the order designs begin within the repository and never reused or changed; the folder keeps its slug, and the id stays out of the path. A repository that keeps a design of the project as a whole keeps it in `docs/design/0-<repository>/`, so it sorts first, and it is `DS-00`; feature designs count from `DS-01`. The board (§R9) adds a view of every design in `id` order. Its generator MUST reject a missing, malformed or duplicate `id`, and a project folder not named for the repository or without 3_vision.md (§R2).
 
 ### The board
 
@@ -71,6 +72,7 @@ This standard is a directory. This file holds the binding text: the rules, where
 - **R11.** A decision entry is addressed by its unique `##` title. Supersession MUST be a `**Superseded by:**` title link, and the superseded entry stays in place.
 - **R15.** A design doc tracked in a public repository MUST NOT quote a person's chat words. Record an approval as a fact (the role or owner, the date, the decision) and keep the words in the private record (the scribe entry or the task). Naming a role rather than a person SHOULD be preferred outside the `owner` field §R4 requires. This rule binds new and changed text and does not require a scrub of existing docs.
 - **R16.** Each `4_decisions.md` entry MUST carry a `**Principles:**` line naming, as `CP-n`, the canon principles (`docs/standards/principles/principles.md`) that decided it, and any principle it traded off, written `CP-a over CP-b` followed by the reason in one clause: for example `**Principles:** CP-2 over CP-4: the layout is copied into every repo.` An entry that names none was decided by default taste, and a reviewer reports it. This rule binds new and changed entries and does not require a scrub of existing docs.
+- **R17.** A new prompt, brief, record, comment, report or tool output MUST state, in its task or design doc before it ships: who reads it, what each reader reads it for, and its size at steady state and after realistic repetition (for example 24 cycles of an 8-hour mandate). A design that cannot state these is not ready.
 
 ### Tasks and progress
 
@@ -83,7 +85,7 @@ This standard is a directory. This file holds the binding text: the rules, where
 
 ## Applies to
 
-- `universal`: R1 to R16. Any project that keeps design docs, of any size or language, and any author or operator, human or agent.
+- `universal`: R1 to R17. Any project that keeps design docs, of any size or language, and any author or operator, human or agent.
 - R12 and R13 bind on whoever files and promotes tasks: in constellation repos that is the orchestrator or operator, not the implementing worker.
 
 ## Deviations

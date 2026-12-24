@@ -9,8 +9,9 @@ check = "review"
 state = "live"
 cluster = "Where designs live"
 added = "unknown"
+changed = { version = 8, date = "2026-12-19" }
 origin = "direction"
-refs = ["standard-31", "standard-32"]
+refs = ["standard-31", "standard-32", "standard-44", "FR-0213"]
 check = "review"
 
 [R3]
@@ -58,6 +59,14 @@ origin = "incident"
 refs = ["constellation-works/orbit#6242"]
 check = "review"
 
+[R18]
+state = "live"
+cluster = "Frontmatter and stage"
+added = { version = 8, date = "2026-12-19" }
+origin = "direction"
+refs = ["standard-45", "FR-0209"]
+check = "local"
+
 [R9]
 state = "live"
 cluster = "The board"
@@ -97,6 +106,15 @@ added = { version = 6, date = "2026-12-08" }
 origin = "direction"
 refs = ["ORB-33222"]
 check = "review"
+
+[R17]
+state = "live"
+cluster = "Decisions"
+added = { version = 7, date = "2026-12-13" }
+origin = "incident"
+refs = ["ORB-25099"]
+check = "review"
+moved_from = ["STD-08 §R1"]
 
 [R12]
 state = "live"
