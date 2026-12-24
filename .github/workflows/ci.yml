@@ -82,10 +82,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - orbit: 0.25.0
-            sha256: 20fb33831213e4785d29172ea4944f19c76332764806e8928164a3bbf20d593a
           - orbit: 0.50.0
             sha256: 5988250a5210e8b8ef93b35593466bb85a331a28e3c89541655ad45ad6942de1
+          - orbit: 0.62.0
+            sha256: 201113c31f321a46006b635d22f57f987222156b02ca1565368a0ad192bc5b2d
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # v1; Rust 1.89.0
