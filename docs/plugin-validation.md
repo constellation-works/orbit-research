@@ -1,21 +1,26 @@
 # Orbit plugin validation
 
-The supported Orbit range is `>=0.25.0 <1.0.0`. Artifact reads and writes
+The supported Orbit range is `>=0.50.0 <1.0.0`. Artifact reads and writes
 prefer `orbit.task.artifact` with an action and fall back to the corresponding
 `orbit.task.artifact.get` or `.put` only on `tool_not_found`; the manifest grants
 all three names. The installed own-session test exercises acceptance and assessment
-on Orbit 0.25.0 and 0.50.0, including installation with those grants.
+on Orbit 0.50.0 and 0.62.0, including installation with those grants.
 
 ## Orbit releases the installed tests run against
 
 The three `--ignored` installed suites (`plugin_v2`, `assess_installed_orbit` and
-`e2e_v1_loop`) run against two checksum-verified Orbit releases: **0.25.0**, the
-manifest's floor (`requires.orbit`), and **0.50.0**, the current release. CI's `plugin`
+`e2e_v1_loop`) run against two checksum-verified Orbit releases: **0.50.0**, the
+manifest's floor (`requires.orbit`), and **0.62.0**, the current release. CI's `plugin`
 job is a matrix over both. It runs `plugin validate`, `plugin test` (the conformance
 goldens) and the three suites for each, `fail-fast` is off and a failure on either
 release fails the job. The versions and their sha256 live in the matrix in
 `.github/workflows/ci.yml`; change them together with this section when the floor or
 the current release moves.
+
+The floor was 0.25.0 until 2026-12. Since GitHub's `ubuntu-latest` image can start Orbit's
+agent sandbox (2026-11-15), the `e2e_v1_loop` agent step exits 1 on that release. It does
+not print the agent's error, so the cause inside the sandbox is not known. No known host
+runs it, so the floor moved.
 
 To run them locally, download a release, check it against the release's
 `orbit-checksums.txt`, and point the suites at the binary. Each suite makes its own
@@ -23,7 +28,7 @@ HOME, Orbit root, corpus and plugin export, so nothing in your Orbit installatio
 read or changed, and it behaves the same on a developer machine and a bare runner:
 
 ```sh
-v=0.50.0   # or 0.25.0
+v=0.62.0   # or 0.50.0
 curl --fail --location --output orbit.tar.gz \
   https://github.com/constellation-works/orbit/releases/download/v$v/orbit-x86_64-unknown-linux-gnu.tar.gz
 mkdir orbit-$v && tar -xzf orbit.tar.gz -C orbit-$v orbit   # check the sha256 first
@@ -38,9 +43,9 @@ The suites adapt to the release where its surface differs: a non-operator MCP se
 passes `--toolset plugins` when `orbit mcp serve` has that flag (0.50 serves plugin tools
 only with the toolset enabled), and artifact reads and writes use `orbit.task.artifact`
 with an `action`, falling back to `.get`/`.put` on `tool_not_found`. The
-`research_investigate` activity's tool allowlist names no friction tool, because
-0.25 registers `orbit.friction.add` and friends while 0.50 registers one `orbit.friction`,
-and Orbit refuses an allowlist entry that matches no registered tool.
+`research_investigate` activity's tool allowlist names no friction tool: 0.25, the floor
+when it was written, has other names for them than 0.50, and Orbit refuses an allowlist
+entry that matches no registered tool.
 
 The required local gate is `make test`. It covers the plugin request schemas,
 exec input limits, launcher failures and a real Git-backed fixture corpus.
@@ -231,15 +236,10 @@ prints the four panels. It never installs, enables, upgrades or grants anything.
 finished steps) and `cleanup.txt`, whose commands (workspace deregistration, worktree removal,
 deleting the corpus) are printed at the end and never run.
 
-The manifest requires Orbit 0.25.0 or newer. On macOS, Orbit 0.24.0 denied
-metadata access to its callback-session directory, preventing the callback
-resolver from recognizing the host's live identity even though the inherited
-descriptor remained open. The host fixed this in
-[the ancestor metadata grant change](https://github.com/constellation-works/orbit/commit/73beabbc1bfc6091ffdcbea719d234a8a062b825).
-The old host passed all eight empty-workspace conformance goldens it then had but failed a
-real installed `link` call. Installed callback checks therefore remain a
-separate required CI gate. The shared Linux/macOS manifest range keeps the
-plugin inactive on Orbit 0.24.0: validation exits successfully with a host
-incompatibility warning, installation stages a disabled plugin, and enablement
-records grants but reports the plugin as inactive. Tool calls then fail with
-`policy_denied` and the required host version before the backend runs.
+The manifest requires Orbit 0.50.0 or newer, in one range for Linux and macOS. On an older
+Orbit the plugin stays inactive: validation exits successfully with a host incompatibility
+warning, installation stages a disabled plugin, and enablement records grants but reports
+the plugin as inactive. Tool calls then fail with `policy_denied` and the required host
+version before the backend runs. Orbit 0.24.0 passed the empty-workspace conformance goldens
+it then had but failed a real installed `link` call on macOS, so installed callback checks
+remain a separate CI gate.
