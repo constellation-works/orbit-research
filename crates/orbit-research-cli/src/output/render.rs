@@ -97,18 +97,25 @@ pub(crate) fn render(
             writeln!(out)
         }
         Mode::Ndjson => {
-            if let Some(records) = records(value).or_else(|| value.as_array()) {
-                for record in records {
-                    json_line(out, record)?;
+            if let Some(entries) = records(value).or_else(|| links(value)) {
+                for entry in entries {
+                    json_line(out, entry)?;
                 }
-                Ok(())
+                more(diagnostics, value, entries.len())
             } else {
                 json_line(out, value)
             }
         }
         Mode::Table | Mode::Plain => {
             if let Some(records) = records(value) {
-                render_records(out, diagnostics, records, sink)
+                render_records(out, diagnostics, records, sink)?;
+                more(diagnostics, value, records.len())
+            } else if let Some(links) = links(value) {
+                if links.is_empty() {
+                    return writeln!(diagnostics, "No work links found.");
+                }
+                detail(out, &value["links"], "")?;
+                more(diagnostics, value, links.len())
             } else if let Some((valid, revision, record_count, tag_count)) =
                 validation_summary(value)
             {
@@ -141,10 +148,6 @@ pub(crate) fn render(
                     map.remove("changed");
                 }
                 detail(out, &receipt, "")
-            } else if value.as_array().is_some_and(Vec::is_empty) {
-                // Only `work-links` returns a bare list; the other empty cases
-                // are objects.
-                writeln!(diagnostics, "No work links found.")
             } else {
                 detail(out, value, "")
             }
@@ -153,14 +156,24 @@ pub(crate) fn render(
 }
 
 fn records(value: &Value) -> Option<&Vec<Value>> {
-    value.get("records").and_then(Value::as_array).or_else(|| {
-        value.as_array().filter(|rows| {
-            !rows.is_empty()
-                && rows
-                    .iter()
-                    .all(|row| row.get("id").is_some() && row.get("kind").is_some())
-        })
-    })
+    value.get("records").and_then(Value::as_array)
+}
+
+fn links(value: &Value) -> Option<&Vec<Value>> {
+    value.get("links").and_then(Value::as_array)
+}
+
+/// Say how to go on when a listing holds a page only; JSON carries `next` itself.
+fn more(diagnostics: &mut impl Write, value: &Value, shown: usize) -> io::Result<()> {
+    match value.get("next").and_then(Value::as_str) {
+        Some(next) => writeln!(
+            diagnostics,
+            "Showing {shown} of {}; continue with --after {}.",
+            value["total"],
+            shell_word(Path::new(next)),
+        ),
+        None => Ok(()),
+    }
 }
 
 /// The record a write receipt names when the write left it as it was

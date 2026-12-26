@@ -92,8 +92,8 @@ fn confirmed_link_retries_preserve_the_original_task() {
     let links = reopened
         .call("research.work_links", json!({}))
         .expect("list persisted links");
-    assert_eq!(links.as_array().expect("link array").len(), 1);
-    assert_eq!(links[0]["task_id"], "task-first");
+    assert_eq!(links["links"].as_array().expect("link array").len(), 1);
+    assert_eq!(links["links"][0]["task_id"], "task-first");
 }
 
 #[test]
@@ -118,8 +118,8 @@ fn link_requests_share_confirmations_across_worktrees_without_git_on_path() {
         let links = primary
             .call("research.work_links", json!({}))
             .expect("list the shared confirmation without spawning Git");
-        assert_eq!(links.as_array().expect("link array").len(), 1);
-        assert_eq!(links[0]["task_id"], "task-confirmed");
+        assert_eq!(links["links"].as_array().expect("link array").len(), 1);
+        assert_eq!(links["links"][0]["task_id"], "task-confirmed");
         return;
     }
 
@@ -309,10 +309,7 @@ fn preparation_preserves_pending_intents_and_confirmed_task_links() {
     assert_eq!(
         reopened
             .call("research.work_links", json!({}))
-            .expect("shared links")
-            .as_array()
-            .expect("array")
-            .len(),
+            .expect("shared links")["total"],
         2
     );
 }
@@ -429,7 +426,7 @@ fn derived_constraints_are_enforced_before_mutation() {
 }
 
 #[test]
-fn check_returns_a_compact_summary_and_list_keeps_its_snapshot_schema() {
+fn check_returns_a_compact_summary_and_list_leaves_the_bodies_to_show() {
     let (temp, app) = fixture();
     create_r(&app, "check-summary");
     let base_revision = git(temp.path(), &["rev-parse", "HEAD"]);
@@ -453,13 +450,16 @@ fn check_returns_a_compact_summary_and_list_keeps_its_snapshot_schema() {
     let list = app.call("research.list", json!({})).unwrap();
     assert_eq!(list["revision"], base_revision);
     assert_eq!(list["records"].as_array().unwrap().len(), 1);
+    assert_eq!(list["records"][0]["metadata"]["tags"], json!(["api"]));
+    assert!(list["records"][0].get("body").is_none());
+    let id = &list["records"][0]["id"];
+    let record = app.call("research.show", json!({"id": id})).unwrap();
     assert!(
-        list["records"][0]["body"]
+        record["body"]
             .as_str()
             .expect("record body")
             .contains("Question under study")
     );
-    assert_eq!(list["tags"], json!(["api"]));
 }
 
 #[test]
@@ -480,7 +480,7 @@ fn check_rejects_an_invalid_corpus_without_changing_git_state() {
 }
 
 #[test]
-fn work_links_list_oldest_first_whatever_their_keys() {
+fn work_links_list_newest_first_whatever_their_keys() {
     use std::time::{Duration, SystemTime};
     let (temp, app) = fixture();
     create_r(&app, "links-reservation");
@@ -508,13 +508,13 @@ fn work_links_list_oldest_first_whatever_their_keys() {
         }
     }
     let links = app.call("research.work_links", json!({})).unwrap();
-    let keys: Vec<_> = links
+    let keys: Vec<_> = links["links"]
         .as_array()
         .unwrap()
         .iter()
         .map(|link| link["request_key"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(keys, ["zeta", "alpha", "mid"]);
+    assert_eq!(keys, ["mid", "alpha", "zeta"]);
 }
 
 #[test]
@@ -534,4 +534,136 @@ fn revise_with_no_fields_says_there_is_nothing_to_change() {
         .unwrap_err()
         .to_string();
     assert!(error.starts_with("Nothing to change"), "{error}");
+}
+
+/// Follow `next` to the end. Returns the entries in the order they came and the
+/// size of the largest page.
+fn walk(app: &Application, operation: &str, field: &str, mut input: Value) -> (Vec<Value>, usize) {
+    let (mut entries, mut largest) = (Vec::new(), 0);
+    loop {
+        let page = app.call(operation, input.clone()).expect("page");
+        largest = largest.max(page.to_string().len());
+        let found = page[field].as_array().expect("entries");
+        assert!(!found.is_empty(), "a page holds at least one entry");
+        entries.extend(found.iter().cloned());
+        if page["next"].is_null() {
+            assert_eq!(page["total"], entries.len());
+            return (entries, largest);
+        }
+        input["after"] = page["next"].clone();
+    }
+}
+
+/// 230 questions, two of three open, updated over 28 days, each with a long body.
+fn many_questions(root: &Path) {
+    let body = "A long paragraph of findings. ".repeat(200);
+    for number in 1..=230 {
+        let status = if number % 3 == 0 { "dropped" } else { "open" };
+        let day = number % 28 + 1;
+        let tag = if number > 200 { "late" } else { "early" };
+        fs::write(
+            root.join(format!("questions/Q{number:03}-question-{number}.md")),
+            format!(
+                "---\nid: Q{number:03}\ntitle: Question {number}\nstatus: {status}\n\
+                 tags: [{tag}]\nderived_from: []\ncreated: 2026-01-01\n\
+                 updated: 2026-02-{day:02}\nanswered_by: []\n---\n\n{body}\n"
+            ),
+        )
+        .expect("question");
+    }
+}
+
+#[test]
+fn listed_records_stay_bounded_and_every_one_can_be_reached() {
+    let (temp, app) = fixture();
+    many_questions(temp.path());
+
+    let first = app.call("research.list", json!({})).expect("first page");
+    assert_eq!(first["records"].as_array().expect("records").len(), 50);
+    assert_eq!(first["total"], 230);
+    assert!(first.to_string().len() < 20_000, "50 short entries");
+
+    for limit in [1, 50, 200] {
+        let (records, largest) = walk(&app, "research.list", "records", json!({"limit": limit}));
+        assert!(largest < 70_000, "limit {limit}: {largest} bytes");
+        let ids: std::collections::BTreeSet<_> = records
+            .iter()
+            .map(|record| record["id"].to_string())
+            .collect();
+        assert_eq!((records.len(), ids.len()), (230, 230), "limit {limit}");
+        let updated: Vec<_> = records
+            .iter()
+            .map(|record| record["metadata"]["updated"].as_str().expect("date"))
+            .collect();
+        assert!(updated.is_sorted_by(|left, right| left >= right));
+    }
+
+    for (filter, count) in [
+        (json!({"status": "dropped"}), 76),
+        (json!({"tag": "late"}), 30),
+        (json!({"tag": "late", "status": "dropped"}), 10),
+        (json!({"kind": "Q", "limit": 7}), 230),
+    ] {
+        let (records, _) = walk(&app, "research.list", "records", filter.clone());
+        assert_eq!(records.len(), count, "{filter}");
+    }
+    let none = app
+        .call("research.list", json!({"kind": "H"}))
+        .expect("no match");
+    assert_eq!((&none["total"], &none["next"]), (&json!(0), &Value::Null));
+
+    for refused in [
+        json!({"limit": 0}),
+        json!({"limit": 201}),
+        json!({"after": "Q001"}),
+        json!({"kind": "X"}),
+    ] {
+        assert!(
+            app.call("research.list", refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn a_page_ends_early_when_its_entries_are_large() {
+    let (temp, app) = fixture();
+    many_questions(temp.path());
+    for number in 1..=9 {
+        let path = temp
+            .path()
+            .join(format!("questions/Q00{number}-question-{number}.md"));
+        let text = fs::read_to_string(&path).expect("question");
+        let tags = "early, ".to_owned() + &"t".repeat(20_000);
+        fs::write(&path, text.replace("[early]", &format!("[{tags}]"))).expect("large tags");
+    }
+    let (records, largest) = walk(&app, "research.list", "records", json!({"limit": 200}));
+    assert_eq!(records.len(), 230);
+    assert!(largest < 70_000, "{largest} bytes");
+}
+
+#[test]
+fn listed_links_stay_bounded_and_every_one_can_be_reached() {
+    let (_temp, app) = fixture();
+    create_r(&app, "first");
+    create_r(&app, "second");
+    for number in 0..230 {
+        let research = if number < 10 { "R002" } else { "R001" };
+        app.link_intent(&format!("request-{number}"), research, None)
+            .expect("record link intent");
+    }
+    let (links, largest) = walk(&app, "research.work_links", "links", json!({}));
+    assert_eq!(links.len(), 230);
+    assert!(largest < 20_000, "{largest} bytes");
+    let (links, _) = walk(
+        &app,
+        "research.work_links",
+        "links",
+        json!({"research_id": "R002", "limit": 3}),
+    );
+    assert_eq!(links.len(), 10);
+    let error = app
+        .call("research.work_links", json!({"after": "unknown"}))
+        .expect_err("an unknown cursor");
+    assert!(error.to_string().contains("start again"), "{error}");
 }

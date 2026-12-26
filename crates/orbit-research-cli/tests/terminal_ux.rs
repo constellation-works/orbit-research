@@ -436,7 +436,10 @@ fn empty_work_links_does_not_claim_that_the_corpus_has_no_records() {
             }
             "json" => {
                 assert!(output.stderr.is_empty(), "{format}: {output:?}");
-                assert_eq!(parse_json(&output.stdout), serde_json::json!([]));
+                assert_eq!(
+                    parse_json(&output.stdout),
+                    serde_json::json!({"links": [], "next": null, "total": 0})
+                );
             }
             "ndjson" => {
                 assert!(output.stderr.is_empty(), "{format}: {output:?}");
@@ -570,4 +573,54 @@ fn revise_without_fields_is_refused_and_resource_has_no_trailing_blank_line() {
     assert_success(&output);
     let text = String::from_utf8(output.stdout).expect("UTF-8");
     assert!(text.ends_with('\n') && !text.ends_with("\n\n"), "{text:?}");
+}
+
+#[test]
+fn a_table_is_whole_and_a_page_says_how_to_go_on() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let corpus = temp.path().join("corpus");
+    initialize(&corpus);
+    for number in 1..=60 {
+        std::fs::write(
+            corpus.join(format!("questions/Q{number:03}-question-{number}.md")),
+            format!(
+                "---\nid: Q{number:03}\ntitle: Question {number}\nstatus: open\ntags: []\n\
+                 derived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\n\
+                 answered_by: []\n---\n\nWhy?\n"
+            ),
+        )
+        .expect("question");
+    }
+    let corpus = corpus.to_str().expect("UTF-8 path");
+    let list = |format: &str, more: &[&str]| {
+        let args = [
+            &["--format", format, "research", "list", "--corpus", corpus],
+            more,
+        ];
+        let output = run(&args.concat());
+        assert_success(&output);
+        (
+            String::from_utf8(output.stdout).expect("UTF-8"),
+            String::from_utf8(output.stderr).expect("UTF-8"),
+        )
+    };
+
+    let (rows, notice) = list("auto", &[]);
+    assert_eq!(rows.lines().count(), 60);
+    assert!(rows.starts_with("Q001\t"), "{rows}");
+    assert_eq!(notice, "");
+
+    let (rows, notice) = list("auto", &["--limit", "2"]);
+    assert_eq!(rows.lines().count(), 2);
+    let next = "Showing 2 of 60; continue with --after 2026-01-01:Q059.\n";
+    assert_eq!(notice, next);
+    let (rows, _) = list("auto", &["--limit", "2", "--after", "2026-01-01:Q059"]);
+    assert!(rows.starts_with("Q058\t"), "{rows}");
+
+    let (lines, notice) = list("ndjson", &[]);
+    assert_eq!(lines.lines().count(), 50);
+    assert!(notice.starts_with("Showing 50 of 60;"), "{notice}");
+    let (json, notice) = list("json", &[]);
+    assert_eq!(parse_json(json.as_bytes())["next"], "2026-01-01:Q011");
+    assert_eq!(notice, "");
 }

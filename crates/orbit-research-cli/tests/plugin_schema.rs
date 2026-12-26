@@ -79,13 +79,13 @@ fn plan_schema_matches_the_operation_registry() {
 /// `version` reports plugin/protocol versions rather than corpus data, so it
 /// has no `Operation` of its own (its handler must not require an openable
 /// corpus, see `src/plugin.rs`). Its contract is still "no input", so it is
-/// pinned to the same empty-object shape `list`/`check` derive from `Empty`,
+/// pinned to the same empty-object shape `check` derives from `Empty`,
 /// rather than a hand-invented schema.
 #[test]
 fn version_schema_matches_the_shared_empty_input_shape() {
     assert_eq!(
-        committed_schema("version.request.json", &registry_schema(Operation::List)),
-        registry_schema(Operation::List),
+        committed_schema("version.request.json", &registry_schema(Operation::Check)),
+        registry_schema(Operation::Check),
         ".orbit-plugin/schemas/version.request.json must match the registry's `Empty` input shape"
     );
 }
@@ -96,7 +96,7 @@ fn version_schema_matches_the_shared_empty_input_shape() {
 /// shaped for the dashboard renderer (see `src/panel.rs`).
 #[test]
 fn panel_tools_schema_matches_the_shared_empty_input_shape() {
-    let empty = registry_schema(Operation::List);
+    let empty = registry_schema(Operation::Check);
     for file in [
         "open-questions.request.json",
         "awaiting-acceptance.request.json",

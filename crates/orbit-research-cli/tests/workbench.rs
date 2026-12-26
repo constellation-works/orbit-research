@@ -150,7 +150,8 @@ fn check_cli_and_generated_script_report_a_summary_without_changing_the_corpus()
     let snapshot: Value = serde_json::from_slice(&listed.stdout).expect("list JSON");
     assert!(snapshot.get("revision").is_some());
     assert!(snapshot["records"].is_array());
-    assert!(snapshot["tags"].is_array());
+    assert_eq!(snapshot["total"], 0);
+    assert!(snapshot["next"].is_null());
     assert!(snapshot.get("valid").is_none());
 
     let head_before = git(&corpus, &["rev-parse", "HEAD"]);

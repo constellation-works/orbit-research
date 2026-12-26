@@ -9,7 +9,11 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use super::Operation;
-use super::request::{Assess, Capture, Create, Empty, Mode, Plan, Revise, ReviseQuestion, Show};
+use super::listing;
+use super::listing::Extent;
+use super::request::{
+    Assess, Capture, Create, Empty, List, Mode, Plan, Revise, ReviseQuestion, Show, WorkLinks,
+};
 use crate::{Error, Result};
 
 pub use crate::runtime::Application;
@@ -23,6 +27,20 @@ impl Application {
     /// Internal callers select a known operation without stringly typed routing.
     pub fn execute(&self, operation: Operation, input: Value) -> Result<Value> {
         operation.execute(self, input)
+    }
+
+    /// [`Self::execute`], but a listing comes whole and in its stored order: for a
+    /// person's table, never for a program or an agent, whose answers are bounded.
+    pub fn execute_whole(&self, operation: Operation, input: Value) -> Result<Value> {
+        match operation {
+            Operation::List => {
+                listing::records(self, &serde_json::from_value(input)?, Extent::Whole)
+            }
+            Operation::WorkLinks => {
+                listing::work_links(self, &serde_json::from_value(input)?, Extent::Whole)
+            }
+            _ => self.execute(operation, input),
+        }
     }
 
     /// Record (or recall) intent to link a reserved research item to an
@@ -72,12 +90,12 @@ pub fn tools() -> Value {
     )
 }
 
-pub(super) fn work_links(app: &Application, _: Empty) -> Result<Value> {
-    Ok(serde_json::to_value(app.corpus.work_links()?)?)
+pub(super) fn work_links(app: &Application, input: WorkLinks) -> Result<Value> {
+    listing::work_links(app, &input, Extent::Page)
 }
 
-pub(super) fn list(app: &Application, _: Empty) -> Result<Value> {
-    Ok(serde_json::to_value(app.corpus.snapshot()?)?)
+pub(super) fn list(app: &Application, input: List) -> Result<Value> {
+    listing::records(app, &input, Extent::Page)
 }
 
 pub(super) fn show(app: &Application, input: Show) -> Result<Value> {
