@@ -1,5 +1,6 @@
 //! Research command argument projection.
 
+use orbit_research_core::Application;
 use orbit_research_core::application::Operation;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -13,9 +14,37 @@ use crate::parse::{ModeArg, PlanShape, ResearchOperation, WriterMode};
 pub(crate) fn prepare(operation: ResearchOperation) -> Result<(PathBuf, Operation, Value), String> {
     match operation {
         ResearchOperation::Show { corpus, id } => Ok((corpus, Operation::Show, json!({"id": id}))),
-        ResearchOperation::List { corpus } => Ok((corpus, Operation::List, json!({}))),
+        ResearchOperation::List {
+            corpus,
+            kind,
+            status,
+            tag,
+            page,
+        } => Ok((
+            corpus,
+            Operation::List,
+            given([
+                ("kind", json!(kind)),
+                ("status", json!(status)),
+                ("tag", json!(tag)),
+                ("after", json!(page.after)),
+                ("limit", json!(page.limit)),
+            ]),
+        )),
         ResearchOperation::Check { corpus } => Ok((corpus, Operation::Check, json!({}))),
-        ResearchOperation::WorkLinks { corpus } => Ok((corpus, Operation::WorkLinks, json!({}))),
+        ResearchOperation::WorkLinks {
+            corpus,
+            research_id,
+            page,
+        } => Ok((
+            corpus,
+            Operation::WorkLinks,
+            given([
+                ("research_id", json!(research_id)),
+                ("after", json!(page.after)),
+                ("limit", json!(page.limit)),
+            ]),
+        )),
         ResearchOperation::Create {
             corpus,
             kind,
@@ -176,6 +205,31 @@ pub(crate) fn prepare(operation: ResearchOperation) -> Result<(PathBuf, Operatio
             Ok((corpus, Operation::Plan, input))
         }
     }
+}
+
+/// Run `operation`. A person reading a table gets a whole listing unless they ask
+/// for a page of it.
+pub(crate) fn run(
+    application: &Application,
+    operation: Operation,
+    input: Value,
+    human: bool,
+) -> orbit_research_core::Result<Value> {
+    let paged = input.get("after").is_some() || input.get("limit").is_some();
+    if human && !paged {
+        application.execute_whole(operation, input)
+    } else {
+        application.execute(operation, input)
+    }
+}
+
+/// An input that holds only the fields the caller named.
+fn given<const FIELDS: usize>(fields: [(&str, Value); FIELDS]) -> Value {
+    fields
+        .into_iter()
+        .filter(|(_, value)| !value.is_null())
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect()
 }
 
 /// `auto` leaves the mode to detection; a named mode becomes an assertion.

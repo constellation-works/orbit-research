@@ -39,4 +39,4 @@ The task is tagged `research-request:<key>`.
 - The same key with a different scope, or for a different R, is a conflict. Use a new key.
 
 `orbit-research research work-links --corpus <path>` lists the links the corpus
-recorded. It is a local cache, not live task status.
+recorded. It is a local cache, not live task status. `--research-id R001` narrows it.

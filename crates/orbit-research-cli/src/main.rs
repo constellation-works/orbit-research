@@ -135,7 +135,7 @@ fn run(cli: Cli) -> ExitCode {
     if let Command::OrbitTool = &cli.command {
         return run_protocol(|output| plugin::serve_plugin_tool_call(io::stdin().lock(), output));
     }
-    match execute(cli) {
+    match execute(cli, !sink.machine()) {
         Ok((value, code)) => {
             let rendered = output::render(
                 &mut io::stdout().lock(),
@@ -153,7 +153,7 @@ fn run(cli: Cli) -> ExitCode {
     }
 }
 
-fn execute(cli: Cli) -> Result<(Value, u8), Invalid> {
+fn execute(cli: Cli, human: bool) -> Result<(Value, u8), Invalid> {
     match cli.command {
         Command::Mcp { .. } => Err("MCP must run as a stdio session".to_owned().into()),
         Command::OrbitTool => Err("orbit-tool must run as a stdio session".to_owned().into()),
@@ -165,12 +165,10 @@ fn execute(cli: Cli) -> Result<(Value, u8), Invalid> {
         } => Ok((command::workspace::prepare_operations(&path)?, 0)),
         Command::Research { operation } => {
             let (corpus, operation, input) = command::research::prepare(*operation)?;
-            Ok((
-                compose(&corpus)?
-                    .execute(operation, input)
-                    .map_err(|error| Invalid::for_corpus(&error, &corpus))?,
-                0,
-            ))
+            let application = compose(&corpus)?;
+            let value = command::research::run(&application, operation, input, human)
+                .map_err(|error| Invalid::for_corpus(&error, &corpus))?;
+            Ok((value, 0))
         }
         Command::Resource { reference, .. } => Ok(command::resource::render(reference.as_deref())),
     }

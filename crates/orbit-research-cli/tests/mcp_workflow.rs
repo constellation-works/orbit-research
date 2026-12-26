@@ -204,7 +204,10 @@ fn every_advertised_research_tool_runs_through_the_real_mcp_transport() {
         4
     );
     assert_eq!(tool(&root, "research.check", json!({}))["record_count"], 4);
-    assert_eq!(tool(&root, "research.work_links", json!({})), json!([]));
+    assert_eq!(
+        tool(&root, "research.work_links", json!({}))["links"],
+        json!([])
+    );
     for plan in [
         json!({"shape":"investigation", "research_id":"R001", "objective":"Test transport"}),
         json!({

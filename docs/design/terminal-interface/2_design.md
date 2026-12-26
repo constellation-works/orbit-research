@@ -2,7 +2,7 @@
 title: Terminal Interface — Design
 owner: codex
 created_date: 2026-09-20
-updated_date: 2026-09-25
+updated_date: 2026-12-26
 status: Draft
 feature: terminal-interface
 doc_role: design
@@ -30,9 +30,9 @@ values and errors; `table.rs` lays out research lists. Commands return structure
 values without querying the terminal. `main.rs` passes one sink to the renderer
 and handles write errors. No Orbit library is a dependency.
 
-Core's typed operation registry remains shared by CLI, Web and MCP. CLI
-`command/research.rs::show` selects a record from Core's validated list result;
-it does not read Markdown independently or introduce another store.
+Core's typed operation registry remains shared by CLI and MCP. `command/research.rs`
+asks Core for a whole listing when a person reads it and for a page otherwise; it
+does not read Markdown independently or introduce another store.
 
 ## 2. Help and Parsing
 
@@ -82,11 +82,11 @@ not claim the corpus has no research records. Packaged
 `resource` instructions render as Markdown text in human modes. Control characters
 are escaped; detail bodies retain newlines and tabs for readability.
 
-JSON preserves the check summary fields and the list snapshot's canonical
-revision, records and tags. It is pretty on a terminal and compact in a pipe.
-NDJSON emits one record per line for a list, flushing after each record; check
-summaries produce one structured JSON line. It omits list envelope metadata by
-design.
+JSON preserves the check summary fields. For a listing it holds one bounded page,
+described in [output modes](./specs/output-modes.md#2-payload-compatibility). It is
+pretty on a terminal and compact in a pipe. NDJSON emits one entry per line for a
+page, flushing after each; check summaries produce one structured JSON line. It
+leaves out the page's envelope and names the next page on stderr.
 
 ## 6. Streams and Errors
 

@@ -358,7 +358,8 @@ fn a_missing_operations_directory_is_named_and_prepare_operations_restores_it() 
     let receipt: Value = serde_json::from_slice(&output.stdout).expect("fixture step");
     assert_eq!(receipt["recreated"], true);
     let output = run(&["--json", "research", "work-links", "--corpus", root]);
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "[]");
+    let listing: Value = serde_json::from_slice(&output.stdout).expect("listing JSON");
+    assert_eq!(listing["links"], json!([]));
     assert_eq!(git(temp.path(), &["status", "--porcelain"]), "");
 }
 

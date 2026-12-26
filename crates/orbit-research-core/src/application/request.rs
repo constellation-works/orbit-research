@@ -153,6 +153,39 @@ pub(super) enum Mode {
     Worktree,
 }
 
+/// Filters combine: a record is listed when it passes all of them.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct List {
+    pub(super) kind: Option<RecordKind>,
+    /// Exact status, such as `open` or `done`.
+    #[schemars(length(min = 1))]
+    pub(super) status: Option<String>,
+    /// One tag the record carries.
+    #[schemars(length(min = 1))]
+    pub(super) tag: Option<String>,
+    /// The `next` of the previous page.
+    #[schemars(regex(pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}:[QHTR][0-9]{3}$"))]
+    pub(super) after: Option<String>,
+    /// Most records on a page; 50 when omitted.
+    #[schemars(range(min = 1, max = 200))]
+    pub(super) limit: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct WorkLinks {
+    /// Only links of this research record.
+    #[schemars(regex(pattern = "^R[0-9]{3}$"))]
+    pub(super) research_id: Option<String>,
+    /// The `next` of the previous page.
+    #[schemars(length(min = 1))]
+    pub(super) after: Option<String>,
+    /// Most links on a page; 50 when omitted.
+    #[schemars(range(min = 1, max = 200))]
+    pub(super) limit: Option<usize>,
+}
+
 /// One tool, three drafting shapes. `shape` selects the variant; each carries
 /// only the fields that shape needs.
 #[derive(Deserialize, JsonSchema)]
@@ -190,7 +223,7 @@ pub(super) struct Show {
 #[serde(deny_unknown_fields)]
 pub(super) struct Empty {}
 
-/// The kinds this application is authorized to create. Assessments stay explicit.
+/// The four kinds of record.
 #[derive(Deserialize, JsonSchema)]
 pub(super) enum RecordKind {
     #[serde(rename = "Q")]

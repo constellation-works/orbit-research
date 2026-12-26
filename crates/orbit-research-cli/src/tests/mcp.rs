@@ -208,7 +208,7 @@ fn tool_call_delegates_and_wraps_core_errors() {
     .expect("list result JSON");
     assert!(list["revision"].is_string());
     assert!(list["records"].is_array());
-    assert!(list["tags"].is_array());
+    assert_eq!(list["total"], 0);
     assert_eq!(values[3]["error"]["code"], -32602);
     assert!(
         values[3]["error"]["message"]
