@@ -9,22 +9,26 @@
 //! worktree; the validate step runs the real plugin backend (`orbit-tool`)
 //! with the envelope Orbit builds for a deterministic `plugin.tool_call` step.
 //! Every corpus and worktree lives in temporary directories removed on drop.
+
 use serde_json::{Map, Value, json};
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
+
 const TASK: &str = "RES-1";
+
 const RUN: &str = "jrun-research-test";
+
 /// The scripted agent's one input, and its SHA-256 as the manifest pins it.
 const INPUT: &[u8] = b"t,angle\n0,0.10\n1,0.11\n";
+
 const INPUT_SHA256: &str = "9ea273cc3d10c915cddf3a05d5375e2a5b5d64595aefcaf668cccf028e01a9e6";
+
 /// Activities Orbit ships that this job may reference.
 const SHIPPED: &[&str] = &[
     "worktree_setup",
@@ -33,57 +37,6 @@ const SHIPPED: &[&str] = &[
     "update_task",
     "step_failure_recovery",
 ];
-
-fn repo_file(path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(path)
-}
-
-fn yaml(path: &str) -> Value {
-    let text = fs::read_to_string(repo_file(path)).unwrap_or_else(|e| panic!("read {path}: {e}"));
-    serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("parse {path}: {e}"))
-}
-
-fn job() -> Value {
-    yaml(".orbit-plugin/definitions/jobs/research_investigation.yaml")
-}
-
-fn activity(name: &str) -> Value {
-    yaml(&format!(".orbit-plugin/definitions/activities/{name}.yaml"))
-}
-
-fn command(program: &str) -> Command {
-    let mut command = Command::new(program);
-    command
-        .env_remove("ORBIT_RESEARCH_FORMAT")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", "Research fixture")
-        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
-        .env("GIT_COMMITTER_NAME", "Research fixture")
-        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid");
-    command
-}
-
-fn checked(command: &mut Command) -> String {
-    let output = command.output().expect("run fixture command");
-    assert!(
-        output.status.success(),
-        "{command:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
-
-fn git(root: &Path, args: &[&str]) -> String {
-    checked(command("git").arg("-C").arg(root).args(args))
-}
-
-fn research(args: &[&str]) -> Value {
-    let stdout = checked(command(BINARY).arg("--json").args(args));
-    serde_json::from_str(&stdout).expect("orbit-research JSON")
-}
 
 /// A corpus with a reserved `R001`, as `create --kind R --status planned` and
 /// `link` leave it before dispatch.
@@ -235,6 +188,58 @@ impl Run {
                 .map(|error| (id.as_str(), error.as_str()))
         })
     }
+}
+
+fn repo_file(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+fn yaml(path: &str) -> Value {
+    let text =
+        fs::read_to_string(repo_file(path)).unwrap_or_else(|error| panic!("read {path}: {error}"));
+    serde_yaml::from_str(&text).unwrap_or_else(|error| panic!("parse {path}: {error}"))
+}
+
+fn job() -> Value {
+    yaml(".orbit-plugin/definitions/jobs/research_investigation.yaml")
+}
+
+fn activity(name: &str) -> Value {
+    yaml(&format!(".orbit-plugin/definitions/activities/{name}.yaml"))
+}
+
+fn command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    command
+        .env_remove("ORBIT_RESEARCH_FORMAT")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "Research fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Research fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid");
+    command
+}
+
+fn checked(command: &mut Command) -> String {
+    let output = command.output().expect("run fixture command");
+    assert!(
+        output.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    checked(command("git").arg("-C").arg(root).args(args))
+}
+
+fn research(args: &[&str]) -> Value {
+    let stdout = checked(command(BINARY).arg("--json").args(args));
+    serde_json::from_str(&stdout).expect("orbit-research JSON")
 }
 
 /// Orbit's exact-token rendering: a string that is one `{{ path }}` token
@@ -499,7 +504,10 @@ fn a_valid_record_reaches_commit_merges_and_moves_the_task_to_review() {
 fn the_job_gates_commit_on_validate_with_no_recovery() {
     let job = job();
     let steps = job["spec"]["steps"].as_array().expect("steps");
-    let ids: Vec<&str> = steps.iter().filter_map(|s| s["id"].as_str()).collect();
+    let ids: Vec<&str> = steps
+        .iter()
+        .filter_map(|step| step["id"].as_str())
+        .collect();
     assert_eq!(
         ids,
         [
@@ -529,7 +537,7 @@ fn the_job_gates_commit_on_validate_with_no_recovery() {
     for step in steps {
         let name = step["target"]
             .as_str()
-            .and_then(|t| t.strip_prefix("activity:"))
+            .and_then(|target| target.strip_prefix("activity:"))
             .expect("activity target");
         let own = repo_file(&format!(".orbit-plugin/definitions/activities/{name}.yaml")).is_file();
         assert!(
@@ -558,7 +566,7 @@ fn the_validate_activity_calls_the_manifest_read_only_validate_tool() {
         .as_array()
         .expect("tools")
         .iter()
-        .find(|t| t["name"] == verb)
+        .find(|tool| tool["name"] == verb)
         .expect("validate is a declared tool");
     assert_eq!(declared["execution_kind"], "read_only");
     // The sandbox constraints this job relies on: no unsandboxed backend and

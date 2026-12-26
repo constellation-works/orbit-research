@@ -1,6 +1,10 @@
+//! The application through its named operations: links, captures, checks and edits.
+
 use orbit_research_core::api::Application;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
 
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
@@ -396,7 +400,10 @@ fn operation_inputs_cannot_replace_fixed_root_or_declare_unknown_fields() {
         ),
         (
             "research.plan",
-            json!({"shape":"investigation","research_id":"R001","objective":"objective","backend":"other"}),
+            json!({
+                "shape":"investigation", "research_id":"R001", "objective":"objective",
+                "backend":"other"
+            }),
         ),
     ];
     for (operation, input) in cases {
@@ -488,7 +495,9 @@ fn work_links_list_oldest_first_whatever_their_keys() {
     for (key, age) in [("zeta", 30), ("alpha", 20), ("mid", 10)] {
         for entry in fs::read_dir(&log).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "json")
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "json")
                 && fs::read_to_string(&path)
                     .unwrap()
                     .contains(&format!("\"request_key\": \"{key}\""))

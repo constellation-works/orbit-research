@@ -6,90 +6,94 @@
 //! record id" refusal against an actual git-backed corpus, by calling the
 //! same `serve_plugin_tool_call` entry point the `orbit-tool` subcommand
 //! serves stdin/stdout through.
-use super::super::plugin::{
-    AcceptInput, LinkInput, TaskHost, TaskRef, TaskState, ValidateInput, serve_plugin_tool_call,
-    serve_plugin_tool_call_with_host,
-};
+
 use orbit_research_core::{Error, Result};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::fs;
+use std::io::Cursor;
+use std::path::Path;
+use std::process::Command;
 use std::sync::Mutex;
-use std::{fs, io::Cursor, path::Path, process::Command};
 use tempfile::TempDir;
+
+use crate::plugin::{
+    AcceptInput, LinkInput, TaskHost, TaskRef, TaskState, ValidateInput, serve_plugin_tool_call,
+    serve_plugin_tool_call_with_host,
+};
 
 const SCHEMA: &[u8] = include_bytes!("../../../orbit-research-core/tests/fixtures/schema.json");
 
-fn corpus() -> TempDir {
-    let temp = tempfile::tempdir().expect("temporary corpus");
-    let root = temp.path();
-    fs::create_dir(root.join("_scripts")).expect("schema directory");
-    fs::write(root.join("_scripts/schema.json"), SCHEMA).expect("fixture schema");
-    fs::write(
-        root.join(".gitignore"),
-        "_data/orbit-research-operations/\n.orbit-research-tmp/\n",
-    )
-    .expect("ignore private operational state");
-    for dir in ["questions", "hypotheses", "theories", "research"] {
-        fs::create_dir(root.join(dir)).expect("record directory");
-        // Keep empty kind directories in Git, so linked worktrees have them too.
-        fs::write(root.join(dir).join(".gitkeep"), "").expect("keep directory");
-    }
-    fs::write(
-        root.join("questions/Q001-why.md"),
-        "---\nid: Q001\ntitle: Why\nstatus: answered\ntags: [logic, evidence]\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-02\nanswered_by: []\n---\nQuestion body.",
-    )
-    .expect("fixture record");
-    let run = |args: &[&str]| {
+const INPUT: &[u8] = b"a,b\n1,2\n";
+
+const README: &str = "research/R001-study/README.md";
+
+/// A primary corpus with reserved `R001` and a linked run worktree whose
+/// worktree-mode writer wrote a complete R001 for `task-1`/`run-1`, with one
+/// local input pinned by digest.
+pub(super) struct Delivered {
+    pub(super) primary: TempDir,
+    _parent: TempDir,
+    worktree: std::path::PathBuf,
+}
+
+impl Delivered {
+    /// Commit the worktree's write and fast-forward-merge it into the
+    /// primary checkout, as the job's `git_commit`/`git_merge` steps do:
+    /// `accept` reads the published commit off the primary checkout, never
+    /// the run worktree.
+    pub(super) fn merge_into_primary(&self) {
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(&self.worktree)
+                .args(args)
+                .output()
+                .expect("run fixture Git");
+            assert!(
+                output.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "Deliver R001"]);
+        let head = git(&["rev-parse", "HEAD"]);
         let output = Command::new("git")
             .arg("-C")
-            .arg(root)
-            .args(args)
+            .arg(self.primary.path())
+            .args(["merge", "-q", "--ff-only", &head])
             .output()
             .expect("run fixture Git");
         assert!(
             output.status.success(),
-            "git {:?}: {}",
-            args,
+            "git merge: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-    };
-    run(&["init", "-q"]);
-    run(&["config", "user.email", "plugin-tests@example.invalid"]);
-    run(&["config", "user.name", "Plugin tests"]);
-    run(&["add", "."]);
-    run(&["commit", "-q", "-m", "fixture"]);
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    orbit_research_core::prepare_workspace_operations(root).expect("prepare fixture operations");
-    temp
-}
+    }
 
-fn call(request: &Value) -> Value {
-    let mut output = Vec::new();
-    serve_plugin_tool_call(Cursor::new(request.to_string().into_bytes()), &mut output)
-        .expect("serve one plugin tool call");
-    serde_json::from_slice(&output).expect("one JSON reply")
-}
+    fn edit(&self, path: &str, from: &str, to: &str) {
+        let path = self.worktree.join(path);
+        let text = fs::read_to_string(&path).expect("read fixture file");
+        assert!(text.contains(from), "{} lacks {from:?}", path.display());
+        fs::write(path, text.replacen(from, to, 1)).expect("write fixture file");
+    }
 
-fn call_with_host(request: &Value, host: &dyn TaskHost) -> Value {
-    let mut output = Vec::new();
-    serve_plugin_tool_call_with_host(
-        Cursor::new(request.to_string().into_bytes()),
-        &mut output,
-        host,
-    )
-    .expect("serve one plugin tool call");
-    serde_json::from_slice(&output).expect("one JSON reply")
-}
-
-/// A fixture corpus with a reserved `R001`, for `plan`/`link` tests that need
-/// an existing research item.
-fn reserved_corpus() -> TempDir {
-    let temp = corpus();
-    let research = orbit_research_core::Research::open(temp.path()).expect("open corpus");
-    research
-        .reserve("r1", "R", "Study", "Question under study", vec![], vec![])
-        .expect("reserve R001");
-    temp
+    /// Call `validate` as a job step does: the checkout path is step input,
+    /// while `context.workspace_root` names a different directory.
+    fn validate(&self, workspace_root: &Path, run: &str) -> Value {
+        call(&json!({
+            "schema_version": 1,
+            "tool": "research.validate",
+            "input": {"path": self.worktree.to_string_lossy()},
+            "context": {
+                "workspace_root": workspace_root.to_string_lossy(),
+                "task_id": "task-1",
+                "job_run_id": run,
+            },
+        }))
+    }
 }
 
 /// An in-memory stand-in for Orbit's `orbit.task.list`/`orbit.task.add`
@@ -119,13 +123,6 @@ impl FakeTaskHost {
         host
     }
 
-    fn seed(&self, tag: &str, id: &str) {
-        self.tasks
-            .lock()
-            .expect("lock")
-            .push((tag.into(), id.into()));
-    }
-
     /// Set the task state `accept` gates on: `status` and the delivering
     /// run's id.
     pub(super) fn seed_task_state(&self, id: &str, status: &str, job_run_id: Option<&str>) {
@@ -133,6 +130,13 @@ impl FakeTaskHost {
             .lock()
             .expect("lock")
             .insert(id.into(), (status.into(), job_run_id.map(String::from)));
+    }
+
+    fn seed(&self, tag: &str, id: &str) {
+        self.tasks
+            .lock()
+            .expect("lock")
+            .push((tag.into(), id.into()));
     }
 
     /// Pre-store a task artifact, as if a prior call had recorded it.
@@ -235,6 +239,122 @@ impl TaskHost for FakeTaskHost {
             .insert((id.to_owned(), path.to_owned()), content);
         Ok(())
     }
+}
+
+/// A nested call completes while the first callback is still waiting to read
+/// its source file, modeling two overlapping exec calls without timing waits.
+struct InterleavedAcceptHost {
+    host: FakeTaskHost,
+    primary: std::path::PathBuf,
+    entered: std::sync::atomic::AtomicBool,
+}
+
+impl TaskHost for InterleavedAcceptHost {
+    fn list_by_tag(&self, workspace: &str, tag: &str) -> Result<Vec<TaskRef>> {
+        self.host.list_by_tag(workspace, tag)
+    }
+
+    fn create(
+        &self,
+        workspace: &str,
+        tag: &str,
+        title: &str,
+        description: &str,
+        criteria: &[String],
+        files: &[String],
+    ) -> Result<TaskRef> {
+        self.host
+            .create(workspace, tag, title, description, criteria, files)
+    }
+
+    fn task_state(&self, id: &str) -> Result<TaskState> {
+        self.host.task_state(id)
+    }
+
+    fn get_artifact(&self, id: &str, path: &str) -> Result<Option<Value>> {
+        self.host.get_artifact(id, path)
+    }
+
+    fn put_artifact(&self, source_path: &Path, id: &str, path: &str) -> Result<()> {
+        if !self.entered.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let second = call_accept(&self.primary, id, "R001", self);
+            assert_eq!(second["ok"], true, "overlapping call: {second}");
+        }
+        self.host.put_artifact(source_path, id, path)
+    }
+}
+
+fn corpus() -> TempDir {
+    let temp = tempfile::tempdir().expect("temporary corpus");
+    let root = temp.path();
+    fs::create_dir(root.join("_scripts")).expect("schema directory");
+    fs::write(root.join("_scripts/schema.json"), SCHEMA).expect("fixture schema");
+    fs::write(
+        root.join(".gitignore"),
+        "_data/orbit-research-operations/\n.orbit-research-tmp/\n",
+    )
+    .expect("ignore private operational state");
+    for dir in ["questions", "hypotheses", "theories", "research"] {
+        fs::create_dir(root.join(dir)).expect("record directory");
+        // Keep empty kind directories in Git, so linked worktrees have them too.
+        fs::write(root.join(dir).join(".gitkeep"), "").expect("keep directory");
+    }
+    fs::write(
+        root.join("questions/Q001-why.md"),
+        "---\nid: Q001\ntitle: Why\nstatus: answered\ntags: [logic, evidence]\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-02\nanswered_by: []\n---\nQuestion body.",
+    )
+    .expect("fixture record");
+    let run = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .expect("run fixture Git");
+        assert!(
+            output.status.success(),
+            "git {:?}: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    run(&["init", "-q"]);
+    run(&["config", "user.email", "plugin-tests@example.invalid"]);
+    run(&["config", "user.name", "Plugin tests"]);
+    run(&["add", "."]);
+    run(&["commit", "-q", "-m", "fixture"]);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    orbit_research_core::prepare_workspace_operations(root).expect("prepare fixture operations");
+    temp
+}
+
+fn call(request: &Value) -> Value {
+    let mut output = Vec::new();
+    serve_plugin_tool_call(Cursor::new(request.to_string().into_bytes()), &mut output)
+        .expect("serve one plugin tool call");
+    serde_json::from_slice(&output).expect("one JSON reply")
+}
+
+fn call_with_host(request: &Value, host: &dyn TaskHost) -> Value {
+    let mut output = Vec::new();
+    serve_plugin_tool_call_with_host(
+        Cursor::new(request.to_string().into_bytes()),
+        &mut output,
+        host,
+    )
+    .expect("serve one plugin tool call");
+    serde_json::from_slice(&output).expect("one JSON reply")
+}
+
+/// A fixture corpus with a reserved `R001`, for `plan`/`link` tests that need
+/// an existing research item.
+fn reserved_corpus() -> TempDir {
+    let temp = corpus();
+    let research = orbit_research_core::Research::open(temp.path()).expect("open corpus");
+    research
+        .reserve("r1", "R", "Study", "Question under study", vec![], vec![])
+        .expect("reserve R001");
+    temp
 }
 
 fn envelope(tool: &str, input: Value, workspace_root: Option<&Path>) -> Value {
@@ -457,7 +577,9 @@ fn link_refuses_unprepared_operations_before_persisting_intent_or_calling_host()
     let reply = call_with_host(
         &envelope(
             "link",
-            json!({"research_id":"R001", "request_key":"new-unprepared", "title":"Investigate R001"}),
+            json!({
+                "research_id":"R001", "request_key":"new-unprepared", "title":"Investigate R001"
+            }),
             Some(temp.path()),
         ),
         &host,
@@ -514,7 +636,9 @@ fn link_accepts_plans_output_unchanged_and_refuses_a_different_scope() {
     let host = FakeTaskHost::default();
     let plan = call(&envelope(
         "plan",
-        json!({"shape": "investigation", "research_id": "R001", "objective": "Reproduce the baseline."}),
+        json!({
+            "shape": "investigation", "research_id": "R001", "objective": "Reproduce the baseline."
+        }),
         Some(temp.path()),
     ));
     assert_eq!(plan["ok"], true, "{plan}");
@@ -790,7 +914,12 @@ fn a_request_key_is_bound_to_the_scope_it_was_first_linked_with() {
     let entry = fs::read_dir(&log_dir)
         .expect("request log")
         .map(|entry| entry.expect("entry").path())
-        .find(|path| !before.contains(path) && path.extension().is_some_and(|e| e == "json"))
+        .find(|path| {
+            !before.contains(path)
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+        })
         .expect("the legacy key's log entry");
     let mut stored: Value =
         serde_json::from_slice(&fs::read(&entry).expect("entry")).expect("json");
@@ -816,7 +945,10 @@ fn link_refuses_blank_titles_before_persisting_an_intent_or_calling_the_host() {
         let reply = call_with_host(
             &envelope(
                 "link",
-                json!({"research_id":"R001", "request_key":"invalid-title", "title":title, "description":"A valid description"}),
+                json!({
+                    "research_id":"R001", "request_key":"invalid-title", "title":title,
+                    "description":"A valid description"
+                }),
                 Some(temp.path()),
             ),
             &host,
@@ -974,18 +1106,6 @@ fn accept_input_schema_matches_the_committed_schema() {
     );
 }
 
-/// A primary corpus with reserved `R001` and a linked run worktree whose
-/// worktree-mode writer wrote a complete R001 for `task-1`/`run-1`, with one
-/// local input pinned by digest.
-pub(super) struct Delivered {
-    pub(super) primary: TempDir,
-    _parent: TempDir,
-    worktree: std::path::PathBuf,
-}
-
-const INPUT: &[u8] = b"a,b\n1,2\n";
-const README: &str = "research/R001-study/README.md";
-
 pub(super) fn delivered() -> Delivered {
     let primary = reserved_corpus();
     let parent = tempfile::tempdir().expect("worktree parent");
@@ -1012,7 +1132,9 @@ pub(super) fn delivered() -> Delivered {
                 "mode": "worktree",
                 "status": "done",
                 "orbit": {"task": "task-1", "run": "run-1"},
-                "body": "## Question\n\nWhy?\n\n## Method\n\nRan it.\n\n## Result\n\nControls failed, so the run is inconclusive.\n\n## Limitations\n\nOne run.\n\n## Next\n\nRepeat.",
+                "body": "## Question\n\nWhy?\n\n## Method\n\nRan it.\n\n## Result\n\nControls \
+                    failed, so the run is inconclusive.\n\n## Limitations\n\nOne run.\n\n## Next\
+                    \n\nRepeat.",
                 "manifest": {"inputs": [{
                     "name": "input.csv",
                     "source": "fixture",
@@ -1030,65 +1152,6 @@ pub(super) fn delivered() -> Delivered {
         primary,
         _parent: parent,
         worktree,
-    }
-}
-
-impl Delivered {
-    fn edit(&self, path: &str, from: &str, to: &str) {
-        let path = self.worktree.join(path);
-        let text = fs::read_to_string(&path).expect("read fixture file");
-        assert!(text.contains(from), "{} lacks {from:?}", path.display());
-        fs::write(path, text.replacen(from, to, 1)).expect("write fixture file");
-    }
-
-    /// Call `validate` as a job step does: the checkout path is step input,
-    /// while `context.workspace_root` names a different directory.
-    fn validate(&self, workspace_root: &Path, run: &str) -> Value {
-        call(&json!({
-            "schema_version": 1,
-            "tool": "research.validate",
-            "input": {"path": self.worktree.to_string_lossy()},
-            "context": {
-                "workspace_root": workspace_root.to_string_lossy(),
-                "task_id": "task-1",
-                "job_run_id": run,
-            },
-        }))
-    }
-
-    /// Commit the worktree's write and fast-forward-merge it into the
-    /// primary checkout, as the job's `git_commit`/`git_merge` steps do:
-    /// `accept` reads the published commit off the primary checkout, never
-    /// the run worktree.
-    pub(super) fn merge_into_primary(&self) {
-        let git = |args: &[&str]| {
-            let output = Command::new("git")
-                .arg("-C")
-                .arg(&self.worktree)
-                .args(args)
-                .output()
-                .expect("run fixture Git");
-            assert!(
-                output.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            String::from_utf8_lossy(&output.stdout).trim().to_owned()
-        };
-        git(&["add", "-A"]);
-        git(&["commit", "-q", "-m", "Deliver R001"]);
-        let head = git(&["rev-parse", "HEAD"]);
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(self.primary.path())
-            .args(["merge", "-q", "--ff-only", &head])
-            .output()
-            .expect("run fixture Git");
-        assert!(
-            output.status.success(),
-            "git merge: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
     }
 }
 
@@ -1117,20 +1180,20 @@ fn validate_goldens_cover_each_failure_reason_and_the_valid_record() {
     case("valid", &|_| (), "run-1");
     case(
         "missing_section",
-        &|d| d.edit(README, "## Limitations\n\nOne run.\n\n", ""),
+        &|delivery| delivery.edit(README, "## Limitations\n\nOne run.\n\n", ""),
         "run-1",
     );
     case(
         "placeholder_section",
-        &|d| d.edit(README, "Ran it.", "Pending."),
+        &|delivery| delivery.edit(README, "Ran it.", "Pending."),
         "run-1",
     );
     case("wrong_run_id", &|_| (), "run-2");
     case(
         "tampered_artifact_digest",
-        &|d| {
+        &|delivery| {
             fs::write(
-                d.worktree.join("research/R001-study/data/input.csv"),
+                delivery.worktree.join("research/R001-study/data/input.csv"),
                 "a,b\n1,3\n",
             )
             .expect("tamper input");
@@ -1139,13 +1202,13 @@ fn validate_goldens_cover_each_failure_reason_and_the_valid_record() {
     );
     case(
         "dangling_lineage",
-        &|d| d.edit(README, "derived_from: []", "derived_from:\n- Q009"),
+        &|delivery| delivery.edit(README, "derived_from: []", "derived_from:\n- Q009"),
         "run-1",
     );
     case(
         "id_allocated_in_worktree",
-        &|d| {
-            let stray = d.worktree.join("research/R002-stray");
+        &|delivery| {
+            let stray = delivery.worktree.join("research/R002-stray");
             fs::create_dir_all(&stray).expect("stray directory");
             fs::write(
                 stray.join("README.md"),
@@ -1298,49 +1361,6 @@ fn accept_refuses_a_symlinked_scratch_directory_without_touching_its_target() {
         "unrelated outside file"
     );
     assert!(host.artifacts.lock().expect("artifacts").is_empty());
-}
-
-/// A nested call completes while the first callback is still waiting to read
-/// its source file, modeling two overlapping exec calls without timing waits.
-struct InterleavedAcceptHost {
-    host: FakeTaskHost,
-    primary: std::path::PathBuf,
-    entered: std::sync::atomic::AtomicBool,
-}
-
-impl TaskHost for InterleavedAcceptHost {
-    fn list_by_tag(&self, workspace: &str, tag: &str) -> Result<Vec<TaskRef>> {
-        self.host.list_by_tag(workspace, tag)
-    }
-
-    fn create(
-        &self,
-        workspace: &str,
-        tag: &str,
-        title: &str,
-        description: &str,
-        criteria: &[String],
-        files: &[String],
-    ) -> Result<TaskRef> {
-        self.host
-            .create(workspace, tag, title, description, criteria, files)
-    }
-
-    fn task_state(&self, id: &str) -> Result<TaskState> {
-        self.host.task_state(id)
-    }
-
-    fn get_artifact(&self, id: &str, path: &str) -> Result<Option<Value>> {
-        self.host.get_artifact(id, path)
-    }
-
-    fn put_artifact(&self, source_path: &Path, id: &str, path: &str) -> Result<()> {
-        if !self.entered.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            let second = call_accept(&self.primary, id, "R001", self);
-            assert_eq!(second["ok"], true, "overlapping call: {second}");
-        }
-        self.host.put_artifact(source_path, id, path)
-    }
 }
 
 #[test]
@@ -1648,7 +1668,7 @@ fn accept_refuses_an_unknown_task() {
 #[cfg(unix)]
 #[test]
 fn artifact_callback_falls_back_only_on_tool_not_found() {
-    use super::super::plugin::artifact_call;
+    use crate::plugin::artifact_call;
     use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().expect("fixture");
     let script = temp.path().join("orbit");

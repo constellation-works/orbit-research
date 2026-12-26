@@ -22,7 +22,7 @@ fn slugs_transliterate_and_fall_back_to_a_valid_name() {
             && !slug.contains("--")
             && slug
                 .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     };
     assert_eq!(slug_for("Ünïcödé"), "unicode");
     assert_eq!(slug_for("Café Zürich — ça va?"), "cafe-zurich-ca-va");
@@ -40,7 +40,8 @@ fn slugs_transliterate_and_fall_back_to_a_valid_name() {
 
 #[test]
 fn non_ascii_titles_are_capturable_and_declare_their_slug() {
-    use crate::{corpus::Corpus, tests::writer::fixture};
+    use crate::corpus::Corpus;
+    use crate::tests::writer::fixture;
     let temp = fixture();
     let corpus = Corpus::open(temp.path()).unwrap();
     for (key, title, path) in [
@@ -59,7 +60,7 @@ fn non_ascii_titles_are_capturable_and_declare_their_slug() {
         snapshot
             .records
             .iter()
-            .find(|r| r.id == id)
+            .find(|record| record.id == id)
             .unwrap()
             .metadata["slug"]
             .clone()

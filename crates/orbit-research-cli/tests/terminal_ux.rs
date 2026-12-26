@@ -1,7 +1,9 @@
-use std::path::Path;
-use std::process::{Command, Output};
+//! What a person at a terminal or a script in a pipe reads: help, output modes
+//! and errors.
 
 use serde_json::Value;
+use std::path::Path;
+use std::process::{Command, Output};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 

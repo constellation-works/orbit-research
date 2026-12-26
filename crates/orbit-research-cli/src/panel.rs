@@ -30,15 +30,17 @@
 //! backend's own timeout; a callback that fails leaves that row's status
 //! `acceptance unknown` instead of guessing. Its only write is the
 //! best-effort positive-answer cache in [`acceptance_cache`].
-use crate::acceptance::decode_value;
-use crate::acceptance_cache;
-use crate::plugin::{ACCEPTANCE_ARTIFACT_PATH, CallError, CallLimit, TaskHost, error_envelope};
+
 use orbit_research_core::{AcceptanceFailure, Error, Record, Research, Result, Snapshot};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
+
+use crate::acceptance::decode_value;
+use crate::acceptance_cache;
+use crate::plugin::{ACCEPTANCE_ARTIFACT_PATH, CallError, CallLimit, TaskHost, error_envelope};
 
 /// The tool verbs this module serves, in manifest order.
 pub(crate) const VERBS: [&str; 4] = [
@@ -50,8 +52,30 @@ pub(crate) const VERBS: [&str; 4] = [
 
 /// Longest title shown in a cell before it is cut with an ellipsis.
 const TITLE_WIDTH: usize = 80;
+
 /// Longest corpus problem shown in the unavailable state.
 const PROBLEM_WIDTH: usize = 160;
+
+const NO_CORPUS: &str = "This workspace has no research corpus. The plugin reads the workspace \
+     root as the corpus, and `orbit-research workspace init` refuses a non-empty directory, \
+     so a research corpus needs its own new, empty directory: create it with \
+     `orbit-research workspace init <dir>` and register that directory as an Orbit workspace.";
+
+/// How many task ids a cell lists before the rest are summarized.
+const TASKS_SHOWN: usize = 3;
+
+/// Statuses of each kind in the order a reader expects them; any status the
+/// owner schema adds later follows in alphabetical order.
+const STATUS_ORDER: [(&str, &[&str]); 4] = [
+    ("Q", &["open", "answered", "dropped"]),
+    (
+        "H",
+        &["open", "supported", "refuted", "inconclusive", "dropped"],
+    ),
+    ("R", &["planned", "running", "done", "abandoned"]),
+    ("T", &["active", "superseded", "refuted"]),
+];
+
 /// What bounds one panel call: how many rows a table shows and how long
 /// `awaiting-acceptance` may wait on Orbit.
 #[derive(Clone, Copy)]
@@ -79,15 +103,46 @@ impl Default for Limits {
     }
 }
 
-const NO_CORPUS: &str = "This workspace has no research corpus. The plugin reads the workspace \
-     root as the corpus, and `orbit-research workspace init` refuses a non-empty directory, \
-     so a research corpus needs its own new, empty directory: create it with \
-     `orbit-research workspace init <dir>` and register that directory as an Orbit workspace.";
-
 // The panel tools take no input; an unknown field is a mistake, not ignored.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PanelInput {}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Table,
+    Kv,
+}
+
+/// Where one delivered result stands. The order is the order of the rows:
+/// what needs accepting first, what needs re-accepting next, what could not
+/// be checked last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Standing {
+    Awaiting,
+    Changed,
+    Unknown,
+}
+
+impl Standing {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Awaiting => "awaiting acceptance",
+            Self::Changed => "result changed since accepted",
+            Self::Unknown => "acceptance unknown",
+        }
+    }
+}
+
+struct PendingRow<'a> {
+    item: &'a Record,
+    task: &'a str,
+    standing: Standing,
+    /// A status that does not fit [`Standing::label`]; the standing still
+    /// orders the row.
+    status: Option<&'static str>,
+    reason: Option<&'static str>,
+}
 
 pub(crate) fn is_panel_verb(verb: &str) -> bool {
     VERBS.contains(&verb)
@@ -132,12 +187,6 @@ pub(crate) fn serve_with(
     };
     let output = built.unwrap_or_else(|error| unavailable(shape, workspace_root, &error));
     json!({"ok": true, "output": output})
-}
-
-#[derive(Clone, Copy)]
-enum Shape {
-    Table,
-    Kv,
 }
 
 /// Open the corpus and derive one view. Every panel reads the working tree,
@@ -327,10 +376,10 @@ fn open_questions(snapshot: &Snapshot, root: &Path, limits: &Limits) -> Value {
             _ => format!("No open questions. All {total} questions are answered or dropped."),
         });
     }
-    open.sort_by(|a, b| {
-        updated_key(b)
-            .cmp(&updated_key(a))
-            .then_with(|| b.id.cmp(&a.id))
+    open.sort_by(|left, right| {
+        updated_key(right)
+            .cmp(&updated_key(left))
+            .then_with(|| right.id.cmp(&left.id))
     });
     let rows = open
         .into_iter()
@@ -352,9 +401,6 @@ fn open_questions(snapshot: &Snapshot, root: &Path, limits: &Limits) -> Value {
 fn updated_key(record: &Record) -> Option<&str> {
     text(record, "updated").map(|value| value.get(..10).unwrap_or(value))
 }
-
-/// How many task ids a cell lists before the rest are summarized.
-const TASKS_SHOWN: usize = 3;
 
 /// Distinct task ids in numeric order (`ORB-9` before `ORB-10`), at most
 /// [`TASKS_SHOWN`] of them followed by `+N more`.
@@ -409,36 +455,6 @@ fn linked_tasks<'a>(snapshot: &'a Snapshot, question: &'a Record) -> Vec<&'a str
 
 // ---- Results awaiting acceptance ------------------------------------------
 
-/// Where one delivered result stands. The order is the order of the rows:
-/// what needs accepting first, what needs re-accepting next, what could not
-/// be checked last.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Standing {
-    Awaiting,
-    Changed,
-    Unknown,
-}
-
-impl Standing {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Awaiting => "awaiting acceptance",
-            Self::Changed => "result changed since accepted",
-            Self::Unknown => "acceptance unknown",
-        }
-    }
-}
-
-struct PendingRow<'a> {
-    item: &'a Record,
-    task: &'a str,
-    standing: Standing,
-    /// A status that does not fit [`Standing::label`]; the standing still
-    /// orders the row.
-    status: Option<&'static str>,
-    reason: Option<&'static str>,
-}
-
 /// Why one callback failed, in a few words.
 fn failure_reason(error: &CallError, past_deadline: bool) -> &'static str {
     match error {
@@ -471,13 +487,15 @@ fn judge(item: &Record, task: &str, artifact: Value) -> std::result::Result<(), 
 /// asked or did not answer.
 ///
 /// A result counts as accepted only when its task's artifact reads as the full
-/// [`Acceptance`](orbit_research_core::application::acceptance::Acceptance)
-/// `assess` reads and passes the same [`verify`](orbit_research_core::application::acceptance::Acceptance::verify)
+/// [`Acceptance`] `assess` reads and passes the same [`Acceptance::verify`]
 /// check against the README blob in the working tree. An artifact that does
 /// not parse that way, such as one missing its commit or run id, is
 /// `acceptance unknown` ("artifact unreadable") and never cached. Positive
 /// answers are remembered per (id, task, blob) by [`acceptance_cache`], which
 /// can only ever hide a row, never invent one.
+///
+/// [`Acceptance`]: orbit_research_core::application::acceptance::Acceptance
+/// [`Acceptance::verify`]: orbit_research_core::application::acceptance::Acceptance::verify
 fn awaiting_acceptance(
     snapshot: &Snapshot,
     host: &dyn TaskHost,
@@ -571,10 +589,10 @@ fn awaiting_acceptance(
             }
         });
     }
-    pending.sort_by(|a, b| {
-        a.standing
-            .cmp(&b.standing)
-            .then_with(|| a.item.id.cmp(&b.item.id))
+    pending.sort_by(|left, right| {
+        left.standing
+            .cmp(&right.standing)
+            .then_with(|| left.item.id.cmp(&right.item.id))
     });
     let with_reason = pending.iter().any(|row| row.reason.is_some());
     let rows = pending
@@ -691,18 +709,6 @@ fn hypotheses(snapshot: &Snapshot, root: &Path, limits: &Limits) -> Value {
 }
 
 // ---- Corpus health --------------------------------------------------------
-
-/// Statuses of each kind in the order a reader expects them; any status the
-/// owner schema adds later follows in alphabetical order.
-const STATUS_ORDER: [(&str, &[&str]); 4] = [
-    ("Q", &["open", "answered", "dropped"]),
-    (
-        "H",
-        &["open", "supported", "refuted", "inconclusive", "dropped"],
-    ),
-    ("R", &["planned", "running", "done", "abandoned"]),
-    ("T", &["active", "superseded", "refuted"]),
-];
 
 /// Keys sort as: Corpus, Hypotheses, Questions, Records, Results, Revision,
 /// Tags, Theories. `Corpus` is `Valid` because a snapshot only exists for a

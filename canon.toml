@@ -2,7 +2,7 @@
 format = 2
 profile = ["cli", "rust", "service", "stateful"]
 canon = "https://github.com/constellation-works/constellation-hub.git"
-standards = ["STD-03", "STD-05", "STD-06", "STD-09", "STD-11"]
+standards = ["STD-03", "STD-05", "STD-06", "STD-09", "STD-11", "STD-12"]
 
 [[adopt.declined]]
 standard = "STD-01"

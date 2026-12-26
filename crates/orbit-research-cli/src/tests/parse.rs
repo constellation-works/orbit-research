@@ -1,5 +1,6 @@
-use crate::parse::Cli;
 use clap::Parser;
+
+use crate::parse::Cli;
 
 #[test]
 fn removed_backend_surfaces_are_rejected_as_unknown() {

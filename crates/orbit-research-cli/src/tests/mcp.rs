@@ -1,8 +1,12 @@
-use super::super::mcp::serve_mcp_application;
 use orbit_research_core::Application;
 use serde_json::Value;
-use std::{fs, io::Cursor, path::Path, process::Command};
+use std::fs;
+use std::io::Cursor;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
+
+use crate::mcp::serve_mcp_application;
 
 const SCHEMA: &[u8] = include_bytes!("../../../orbit-research-core/tests/fixtures/schema.json");
 

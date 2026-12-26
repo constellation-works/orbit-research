@@ -1,4 +1,5 @@
 //! Resolve terminal policy once, before command execution.
+
 use clap::ValueEnum;
 use std::io::IsTerminal;
 
@@ -32,8 +33,8 @@ impl OutputSink {
         let width = if interactive {
             std::env::var("COLUMNS")
                 .ok()
-                .and_then(|v| v.parse().ok())
-                .filter(|w| *w > 0)
+                .and_then(|value| value.parse().ok())
+                .filter(|width| *width > 0)
                 .or_else(terminal_width)
                 .unwrap_or(0)
         } else {
@@ -84,15 +85,15 @@ pub(crate) fn error_format(args: &[std::ffi::OsString]) -> OutputMode {
             return OutputMode::Json;
         }
         if arg == "--format" {
-            requested = args.next().and_then(|s| s.to_str());
-        } else if let Some(value) = arg.to_str().and_then(|s| s.strip_prefix("--format=")) {
+            requested = args.next().and_then(|text| text.to_str());
+        } else if let Some(value) = arg.to_str().and_then(|text| text.strip_prefix("--format=")) {
             requested = Some(value);
         }
     }
     requested
         .map(str::to_owned)
         .or_else(|| std::env::var("ORBIT_RESEARCH_FORMAT").ok())
-        .and_then(|s| OutputMode::from_str(&s, false).ok())
+        .and_then(|text| OutputMode::from_str(&text, false).ok())
         .unwrap_or(OutputMode::Auto)
 }
 

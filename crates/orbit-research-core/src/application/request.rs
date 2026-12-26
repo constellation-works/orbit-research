@@ -1,4 +1,5 @@
 //! Request contracts shared by deserialization and tool schema generation.
+
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -116,12 +117,32 @@ pub(super) enum Verdict {
     Inconclusive,
 }
 
+impl Verdict {
+    pub(super) fn as_str(&self) -> &'static str {
+        match self {
+            Self::Supports => "supports",
+            Self::Refutes => "refutes",
+            Self::Inconclusive => "inconclusive",
+        }
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Strength {
     Anecdote,
     Suggestive,
     Strong,
+}
+
+impl Strength {
+    pub(super) fn as_str(&self) -> &'static str {
+        match self {
+            Self::Anecdote => "anecdote",
+            Self::Suggestive => "suggestive",
+            Self::Strong => "strong",
+        }
+    }
 }
 
 /// Expected writer mode; the write refuses when the checkout is in the other.
@@ -172,39 +193,23 @@ pub(super) struct Empty {}
 /// The kinds this application is authorized to create. Assessments stay explicit.
 #[derive(Deserialize, JsonSchema)]
 pub(super) enum RecordKind {
-    Q,
-    H,
-    T,
-    R,
-}
-
-impl Verdict {
-    pub(super) fn as_str(&self) -> &'static str {
-        match self {
-            Self::Supports => "supports",
-            Self::Refutes => "refutes",
-            Self::Inconclusive => "inconclusive",
-        }
-    }
-}
-
-impl Strength {
-    pub(super) fn as_str(&self) -> &'static str {
-        match self {
-            Self::Anecdote => "anecdote",
-            Self::Suggestive => "suggestive",
-            Self::Strong => "strong",
-        }
-    }
+    #[serde(rename = "Q")]
+    Question,
+    #[serde(rename = "H")]
+    Hypothesis,
+    #[serde(rename = "T")]
+    Theory,
+    #[serde(rename = "R")]
+    Research,
 }
 
 impl RecordKind {
     pub(super) fn as_str(&self) -> &'static str {
         match self {
-            Self::Q => "Q",
-            Self::H => "H",
-            Self::T => "T",
-            Self::R => "R",
+            Self::Question => "Q",
+            Self::Hypothesis => "H",
+            Self::Theory => "T",
+            Self::Research => "R",
         }
     }
 }

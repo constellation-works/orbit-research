@@ -1,9 +1,11 @@
 //! Local request correlations. Scientific records remain entirely in the corpus.
 //! Rebuildable links point to Orbit, which owns task/run authority.
-use super::work::{find_research, resolve_link_scope};
-use crate::{Error, Research as Corpus, Result};
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use super::work::{find_research, resolve_link_scope};
+use crate::{Error, Research as Corpus, Result};
 
 /// A recorded intent to link a reserved research item to an Orbit task under
 /// `request_key`. Persisted before the task is created (or adopted) so a
@@ -11,9 +13,13 @@ use sha2::{Digest, Sha256};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
+    /// The caller's key; a retry with the same key finds this link again.
     pub request_key: String,
+    /// The tag that finds the Orbit task again when a create went unconfirmed.
     pub correlation_tag: String,
+    /// The research record the task works on.
     pub research_id: String,
+    /// The confirmed Orbit task; `None` while the outcome is uncertain.
     pub task_id: Option<String>,
     /// The task scope this request key was recorded with. Empty only in a link
     /// recorded before scopes were persisted, which always used the research
@@ -25,6 +31,7 @@ pub struct Link {
 /// The result of recording (or recalling) a link intent.
 #[derive(Debug)]
 pub struct LinkPreparation {
+    /// The recorded link.
     pub link: Link,
     /// True when this call created the intent; false when an identical retry
     /// recalled one already recorded.
@@ -34,35 +41,10 @@ pub struct LinkPreparation {
     pub context_files: Vec<String>,
 }
 
-/// A link's request key is 1-256 bytes. An input error, not a corpus problem.
-pub fn check_request_key(request_key: &str) -> Result<()> {
-    if request_key.is_empty() || request_key.len() > 256 {
-        return Err(Error::InvalidInput(
-            "The request key must be 1-256 bytes long; use a short, non-empty identifier of your own and reuse it only to retry the same link".into(),
-        ));
-    }
-    Ok(())
-}
-
-fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
 impl Corpus {
+    /// Every recorded link, oldest first.
     pub fn work_links(&self) -> Result<Vec<Link>> {
         self.store.request_log()?.list()
-    }
-
-    /// The task scope a link to `research_id` carries. With no `supplied`
-    /// value it is the reserved research item's directory; a supplied value is
-    /// accepted only when it equals what `plan` derives for that item (the
-    /// directory, one contribution unit's `code/` and `artifacts/` paths, or the
-    /// synthesis files), and refused otherwise. Reads only the committed
-    /// snapshot; records nothing.
-    fn link_scope(&self, research_id: &str, supplied: Option<&[String]>) -> Result<Vec<String>> {
-        let snapshot = self.store.committed_snapshot()?;
-        let record = find_research(&snapshot.records, research_id, "linking")?;
-        resolve_link_scope(record, research_id, supplied)
     }
 
     /// Record intent to link `research_id` under `request_key`, or recall an
@@ -141,4 +123,32 @@ impl Corpus {
         log.save(&key, &link)?;
         Ok(link)
     }
+
+    /// The task scope a link to `research_id` carries. With no `supplied`
+    /// value it is the reserved research item's directory; a supplied value is
+    /// accepted only when it equals what `plan` derives for that item (the
+    /// directory, one contribution unit's `code/` and `artifacts/` paths, or the
+    /// synthesis files), and refused otherwise. Reads only the committed
+    /// snapshot; records nothing.
+    fn link_scope(&self, research_id: &str, supplied: Option<&[String]>) -> Result<Vec<String>> {
+        let snapshot = self.store.committed_snapshot()?;
+        let record = find_research(&snapshot.records, research_id, "linking")?;
+        resolve_link_scope(record, research_id, supplied)
+    }
+}
+
+/// A link's request key is 1-256 bytes. An input error, not a corpus problem.
+pub fn check_request_key(request_key: &str) -> Result<()> {
+    if request_key.is_empty() || request_key.len() > 256 {
+        return Err(Error::InvalidInput(
+            "The request key must be 1-256 bytes long; use a short, non-empty identifier of your \
+                own and reuse it only to retry the same link"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }

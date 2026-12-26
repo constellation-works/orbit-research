@@ -1,14 +1,16 @@
 //! Shared application entry points. Protocol strings are parsed only at the edge.
-use super::{Operation, request::*};
-use crate::{Error, Result};
-use orbit_research_store::{
-    edit::{self, Assessment, Edit},
-    writer::{WriteMode, WriteOutcome},
-};
+
+use orbit_research_store::edit;
+use orbit_research_store::edit::{Assessment, Edit};
+use orbit_research_store::writer::{WriteMode, WriteOutcome};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+
+use super::Operation;
+use super::request::{Assess, Capture, Create, Empty, Mode, Plan, Revise, ReviseQuestion, Show};
+use crate::{Error, Result};
 
 pub use crate::runtime::Application;
 
@@ -33,25 +35,31 @@ impl Application {
         request_key: &str,
         research_id: &str,
         context_files: Option<&[String]>,
-    ) -> Result<super::operations::LinkPreparation> {
+    ) -> Result<super::link::LinkPreparation> {
         self.corpus
             .link_intent(request_key, research_id, context_files)
     }
 
     /// Record the Orbit task adopted or created for a prior `link_intent`.
-    pub fn link_confirm(
-        &self,
-        request_key: &str,
-        task_id: &str,
-    ) -> Result<super::operations::Link> {
+    pub fn link_confirm(&self, request_key: &str, task_id: &str) -> Result<super::link::Link> {
         self.corpus.link_confirm(request_key, task_id)
     }
 }
 
+#[derive(Serialize)]
+struct ValidationSummary {
+    valid: bool,
+    base_revision: String,
+    record_count: usize,
+    tag_count: usize,
+}
+
+/// Run the named operation on the corpus at `root`.
 pub fn call(root: &Path, name: &str, input: Value) -> Result<Value> {
     Application::local(root)?.call(name, input)
 }
 
+/// The descriptors of every operation, as an MCP `tools/list` reply holds them.
 pub fn tools() -> Value {
     Value::Array(
         Operation::ALL
@@ -80,14 +88,6 @@ pub(super) fn show(app: &Application, input: Show) -> Result<Value> {
         .find(|record| record.id == input.id)
         .ok_or_else(|| Error::NotFound(format!("Unknown research record id: {}", input.id)))?;
     Ok(serde_json::to_value(record)?)
-}
-
-#[derive(Serialize)]
-struct ValidationSummary {
-    valid: bool,
-    base_revision: String,
-    record_count: usize,
-    tag_count: usize,
 }
 
 pub(super) fn check(app: &Application, _: Empty) -> Result<Value> {
@@ -194,7 +194,9 @@ pub(super) fn revise(app: &Application, input: Revise) -> Result<Value> {
     };
     if revision.is_empty() {
         return Err(Error::InvalidInput(
-            "Nothing to change: give at least one of title, body, tags, status, tests, orbit or manifest".into(),
+            "Nothing to change: give at least one of title, body, tags, status, tests, orbit or \
+                manifest"
+                .into(),
         ));
     }
     Ok(serde_json::to_value(app.corpus.store.revise(

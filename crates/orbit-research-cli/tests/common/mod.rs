@@ -5,6 +5,11 @@
 //! Orbit root and plugin export. Nothing touches an existing Orbit workspace or
 //! plugin installation.
 #![allow(dead_code)]
+
+#[cfg(unix)]
+#[path = "../exec_support/mod.rs"]
+pub mod exec_support;
+
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -16,10 +21,6 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
-
-#[cfg(unix)]
-#[path = "../exec_support/mod.rs"]
-pub mod exec_support;
 
 pub const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 
@@ -243,58 +244,6 @@ impl Installed {
     }
 }
 
-pub fn repository_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates")
-        .parent()
-        .expect("repository")
-        .to_path_buf()
-}
-
-pub fn copy_tree(source: &Path, destination: &Path) {
-    fs::create_dir(destination).expect("plugin directory");
-    for entry in fs::read_dir(source).expect("plugin entries") {
-        let entry = entry.expect("plugin entry");
-        let kind = entry.file_type().expect("plugin entry type");
-        assert!(!kind.is_symlink(), "plugin tree contains no links");
-        if entry.file_name() == "orbit-research.bin" {
-            continue;
-        }
-        let target = destination.join(entry.file_name());
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).expect("plugin file");
-        }
-    }
-}
-
-pub fn json_output(output: Output, context: &str) -> Value {
-    assert!(output.status.success(), "{context}: {output:?}");
-    serde_json::from_slice(&output.stdout).expect("Orbit JSON output")
-}
-
-/// MCP structured content must be an object, so Orbit wraps an array output
-/// (every table panel) as `{"items": [...]}`; the dashboard reads the bare array.
-pub fn mcp_output(result: &Value) -> Value {
-    let content = &result["structuredContent"];
-    match content.as_object() {
-        Some(object) if object.len() == 1 && object.contains_key("items") => {
-            content["items"].clone()
-        }
-        _ => content.clone(),
-    }
-}
-
-pub fn assert_cli_refusal(output: Output, code: &str) {
-    assert!(!output.status.success(), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let value: Value = serde_json::from_str(stderr.lines().last().expect("error JSON line"))
-        .expect("error object");
-    assert_eq!(value["code"], code, "{value}");
-}
-
 /// Own and reap the MCP process group, draining both output pipes with byte bounds.
 pub struct Mcp {
     child: Child,
@@ -406,4 +355,56 @@ impl Drop for Mcp {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+pub fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates")
+        .parent()
+        .expect("repository")
+        .to_path_buf()
+}
+
+pub fn copy_tree(source: &Path, destination: &Path) {
+    fs::create_dir(destination).expect("plugin directory");
+    for entry in fs::read_dir(source).expect("plugin entries") {
+        let entry = entry.expect("plugin entry");
+        let kind = entry.file_type().expect("plugin entry type");
+        assert!(!kind.is_symlink(), "plugin tree contains no links");
+        if entry.file_name() == "orbit-research.bin" {
+            continue;
+        }
+        let target = destination.join(entry.file_name());
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).expect("plugin file");
+        }
+    }
+}
+
+pub fn json_output(output: Output, context: &str) -> Value {
+    assert!(output.status.success(), "{context}: {output:?}");
+    serde_json::from_slice(&output.stdout).expect("Orbit JSON output")
+}
+
+/// MCP structured content must be an object, so Orbit wraps an array output
+/// (every table panel) as `{"items": [...]}`; the dashboard reads the bare array.
+pub fn mcp_output(result: &Value) -> Value {
+    let content = &result["structuredContent"];
+    match content.as_object() {
+        Some(object) if object.len() == 1 && object.contains_key("items") => {
+            content["items"].clone()
+        }
+        _ => content.clone(),
+    }
+}
+
+pub fn assert_cli_refusal(output: Output, code: &str) {
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let value: Value = serde_json::from_str(stderr.lines().last().expect("error JSON line"))
+        .expect("error object");
+    assert_eq!(value["code"], code, "{value}");
 }

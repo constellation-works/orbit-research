@@ -1,15 +1,14 @@
-use crate::{
-    Error, Result, git,
-    record::{kebab, parse, parse_record_name},
-    validation::{Contract, validate_readable},
-};
+//! The corpus on disk: finding, reading and checking its Markdown records.
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::{Path, PathBuf},
-};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::record::{kebab, parse, parse_record_name};
+use crate::validation::{Contract, validate_readable};
+use crate::{Error, Result, git};
 
 pub use orbit_research_common::{CorpusIssue, Record, Snapshot};
 
@@ -33,6 +32,7 @@ struct LenientRead {
     flawed: BTreeSet<String>,
 }
 
+/// An open corpus: its root directory and the owner schema it is held to.
 pub struct Corpus {
     root: PathBuf,
     pub(crate) contract: Contract,
@@ -80,10 +80,12 @@ impl Corpus {
         Ok(corpus)
     }
 
+    /// The owner schema the records are checked against.
     pub fn schema(&self) -> &Value {
         &self.contract.schema
     }
 
+    /// The checkout directory of the corpus.
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -133,46 +135,6 @@ impl Corpus {
         git::read::with_head(self.root(), |committed| committed.paths())
     }
 
-    fn read_snapshot(
-        &self,
-        contract: &Contract,
-        revision: &str,
-        committed: Option<&git::read::CommittedView<'_>>,
-    ) -> Result<Snapshot> {
-        // Whole-corpus rules run over the records that did read, so a reference
-        // or numbering problem is reported in the same pass as record problems.
-        let LenientRead {
-            records,
-            mut issues,
-            unreadable,
-            flawed,
-        } = self.read_records_lenient(contract, committed)?;
-        if let Err(Error::Corpus(more)) = validate_readable(&records, &unreadable, &flawed) {
-            issues.extend(more);
-        }
-        if !issues.is_empty() {
-            return Err(Error::Corpus(issues));
-        }
-        let tags = records
-            .values()
-            .flat_map(|r| {
-                r.metadata["tags"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-            })
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        Ok(Snapshot {
-            revision: revision.to_owned(),
-            records: records.into_values().collect(),
-            tags,
-        })
-    }
-
     /// Every record entry named in the owner directories (working tree, or the
     /// `committed` paths of one revision), without reading its contents. A name
     /// that starts with the kind letter and a digit but is not a record name is
@@ -190,99 +152,6 @@ impl Corpus {
         }
     }
 
-    /// The well-named entries, plus one issue for each record candidate whose
-    /// name is not a record name or each owner directory that is missing, and the ids such
-    /// badly named entries start with (they exist, but cannot be read).
-    fn scan_entries(
-        &self,
-        contract: &Contract,
-        committed: Option<&[String]>,
-    ) -> Result<(Vec<RecordEntry>, Vec<CorpusIssue>, BTreeSet<String>)> {
-        let mut entries = Vec::new();
-        let mut issues = Vec::new();
-        let mut misnamed = BTreeSet::new();
-        let kinds = contract.schema["x-observatory"]["kinds"]
-            .as_object()
-            .ok_or_else(|| Error::Invalid("Missing record kinds".into()))?;
-        for (kind, spec) in kinds {
-            let directory = spec["directory"]
-                .as_str()
-                .ok_or_else(|| Error::Invalid("Missing record directory".into()))?;
-            let names: BTreeSet<String> = if let Some(paths) = committed {
-                paths
-                    .iter()
-                    .filter_map(|path| path.strip_prefix(&format!("{directory}/")))
-                    .filter_map(|path| path.split('/').next())
-                    .map(str::to_owned)
-                    .collect()
-            } else {
-                let listing = self
-                    .safe_path(Path::new(directory))
-                    .and_then(|path| Ok(fs::read_dir(path)?));
-                match listing {
-                    Ok(listing) => listing
-                        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
-                        .collect::<std::io::Result<_>>()?,
-                    Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-                        issues.push(CorpusIssue {
-                            path: format!("{directory}/"),
-                            field: None,
-                            message: "the directory is missing; create it (an empty directory holding a .gitkeep file is enough)".into(),
-                        });
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                }
-            };
-            for name in names {
-                // Only a name that looks like a record (its kind letter and a
-                // digit) is a candidate, so an index file such as `README.md`
-                // is ignored while a mistyped record name stays an error.
-                let candidate = name
-                    .strip_prefix(kind.as_str())
-                    .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
-                if !candidate {
-                    continue;
-                }
-                let layout_is_directory = spec["layout"] == "directory";
-                let (id, slug) = match parse_record_name(kind, &name, layout_is_directory) {
-                    Ok(parsed) => parsed,
-                    Err(message) => {
-                        issues.push(CorpusIssue {
-                            path: format!("{directory}/{name}"),
-                            field: None,
-                            message,
-                        });
-                        if let Some(id) = name.get(..4).filter(|id| {
-                            id.starts_with(kind.as_str())
-                                && id[1..].bytes().all(|byte| byte.is_ascii_digit())
-                        }) {
-                            misnamed.insert(id.to_owned());
-                        }
-                        continue;
-                    }
-                };
-                let relative = if layout_is_directory {
-                    Path::new(directory).join(&name).join("README.md")
-                } else {
-                    Path::new(directory).join(&name)
-                };
-                let path = relative
-                    .components()
-                    .map(|component| component.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                entries.push(RecordEntry {
-                    id,
-                    kind: kind.clone(),
-                    slug,
-                    path,
-                });
-            }
-        }
-        Ok((entries, issues, misnamed))
-    }
-
     /// Parse and schema-check every record, without whole-corpus graph checks.
     /// Every unreadable record is reported together, not just the first.
     pub(crate) fn read_records(
@@ -296,82 +165,6 @@ impl Corpus {
         } else {
             Err(Error::Corpus(read.issues))
         }
-    }
-
-    /// Read every record, keeping what could be read when some cannot. A record
-    /// whose frontmatter parses but breaks the contract still appears among the
-    /// records (and in `flawed`), so its references are checked with the rest;
-    /// no caller may use such a record once any problem is returned.
-    fn read_records_lenient(
-        &self,
-        contract: &Contract,
-        committed: Option<&git::read::CommittedView<'_>>,
-    ) -> Result<LenientRead> {
-        let mut flawed = BTreeSet::new();
-        let mut records = BTreeMap::new();
-        let paths = committed.map(|view| view.paths()).transpose()?;
-        let (entries, mut issues, mut unreadable) =
-            self.scan_entries(contract, paths.as_deref())?;
-        for entry in entries {
-            let bytes = if let Some(view) = committed {
-                view.bytes(&entry.path)?
-            } else {
-                match self.working_bytes(&entry.path) {
-                    Ok(bytes) => bytes,
-                    // A result directory without its README, or a plain file
-                    // named like one, is one damaged record, not an unreadable
-                    // corpus: name it and keep reading the rest.
-                    Err(Error::Io(error)) => {
-                        issues.push(CorpusIssue {
-                            path: entry.path.clone(),
-                            field: None,
-                            message: unreadable_file(&entry, &error),
-                        });
-                        unreadable.insert(entry.id);
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                }
-            };
-            let record = match self.decode_record(contract, &entry, &bytes) {
-                Ok(record) => record,
-                Err(Error::Corpus(found)) => {
-                    issues.extend(found);
-                    match partial_record(&entry, &bytes) {
-                        Some(partial) if !records.contains_key(&entry.id) => {
-                            flawed.insert(entry.id.clone());
-                            records.insert(entry.id.clone(), partial);
-                        }
-                        _ => {
-                            unreadable.insert(entry.id);
-                        }
-                    }
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            if let Some(first) = records
-                .get(&record.id)
-                .map(|first: &Record| first.path.clone())
-            {
-                issues.push(CorpusIssue {
-                    path: entry.path,
-                    field: Some("id".into()),
-                    message: format!(
-                        "{} is already used by {first}; ids must be unique",
-                        entry.id
-                    ),
-                });
-                continue;
-            }
-            records.insert(record.id.clone(), record);
-        }
-        Ok(LenientRead {
-            records,
-            issues,
-            unreadable,
-            flawed,
-        })
     }
 
     /// One record from its bytes: frontmatter, owner schema, ID and frozen slug.
@@ -450,6 +243,219 @@ impl Corpus {
     pub(crate) fn safe_path(&self, relative: &Path) -> Result<PathBuf> {
         safe_path(&self.root, relative)
     }
+
+    fn read_snapshot(
+        &self,
+        contract: &Contract,
+        revision: &str,
+        committed: Option<&git::read::CommittedView<'_>>,
+    ) -> Result<Snapshot> {
+        // Whole-corpus rules run over the records that did read, so a reference
+        // or numbering problem is reported in the same pass as record problems.
+        let LenientRead {
+            records,
+            mut issues,
+            unreadable,
+            flawed,
+        } = self.read_records_lenient(contract, committed)?;
+        if let Err(Error::Corpus(more)) = validate_readable(&records, &unreadable, &flawed) {
+            issues.extend(more);
+        }
+        if !issues.is_empty() {
+            return Err(Error::Corpus(issues));
+        }
+        let tags = records
+            .values()
+            .flat_map(|record| {
+                record.metadata["tags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        Ok(Snapshot {
+            revision: revision.to_owned(),
+            records: records.into_values().collect(),
+            tags,
+        })
+    }
+
+    /// The well-named entries, plus one issue for each record candidate whose
+    /// name is not a record name or each owner directory that is missing, and the ids such
+    /// badly named entries start with (they exist, but cannot be read).
+    fn scan_entries(
+        &self,
+        contract: &Contract,
+        committed: Option<&[String]>,
+    ) -> Result<(Vec<RecordEntry>, Vec<CorpusIssue>, BTreeSet<String>)> {
+        let mut entries = Vec::new();
+        let mut issues = Vec::new();
+        let mut misnamed = BTreeSet::new();
+        let kinds = contract.schema["x-observatory"]["kinds"]
+            .as_object()
+            .ok_or_else(|| Error::Invalid("Missing record kinds".into()))?;
+        for (kind, spec) in kinds {
+            let directory = spec["directory"]
+                .as_str()
+                .ok_or_else(|| Error::Invalid("Missing record directory".into()))?;
+            let names: BTreeSet<String> = if let Some(paths) = committed {
+                paths
+                    .iter()
+                    .filter_map(|path| path.strip_prefix(&format!("{directory}/")))
+                    .filter_map(|path| path.split('/').next())
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                let listing = self
+                    .safe_path(Path::new(directory))
+                    .and_then(|path| Ok(fs::read_dir(path)?));
+                match listing {
+                    Ok(listing) => listing
+                        .map(|entry| {
+                            entry.map(|entry| entry.file_name().to_string_lossy().into_owned())
+                        })
+                        .collect::<std::io::Result<_>>()?,
+                    Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                        issues.push(CorpusIssue {
+                            path: format!("{directory}/"),
+                            field: None,
+                            message: "the directory is missing; create it (an empty directory \
+                                holding a .gitkeep file is enough)"
+                                .into(),
+                        });
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
+            for name in names {
+                // Only a name that looks like a record (its kind letter and a
+                // digit) is a candidate, so an index file such as `README.md`
+                // is ignored while a mistyped record name stays an error.
+                let candidate = name.strip_prefix(kind.as_str()).is_some_and(|rest| {
+                    rest.starts_with(|character: char| character.is_ascii_digit())
+                });
+                if !candidate {
+                    continue;
+                }
+                let layout_is_directory = spec["layout"] == "directory";
+                let (id, slug) = match parse_record_name(kind, &name, layout_is_directory) {
+                    Ok(parsed) => parsed,
+                    Err(message) => {
+                        issues.push(CorpusIssue {
+                            path: format!("{directory}/{name}"),
+                            field: None,
+                            message,
+                        });
+                        if let Some(id) = name.get(..4).filter(|id| {
+                            id.starts_with(kind.as_str())
+                                && id[1..].bytes().all(|byte| byte.is_ascii_digit())
+                        }) {
+                            misnamed.insert(id.to_owned());
+                        }
+                        continue;
+                    }
+                };
+                let relative = if layout_is_directory {
+                    Path::new(directory).join(&name).join("README.md")
+                } else {
+                    Path::new(directory).join(&name)
+                };
+                let path = relative
+                    .components()
+                    .map(|component| component.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                entries.push(RecordEntry {
+                    id,
+                    kind: kind.clone(),
+                    slug,
+                    path,
+                });
+            }
+        }
+        Ok((entries, issues, misnamed))
+    }
+
+    /// Read every record, keeping what could be read when some cannot. A record
+    /// whose frontmatter parses but breaks the contract still appears among the
+    /// records (and in `flawed`), so its references are checked with the rest;
+    /// no caller may use such a record once any problem is returned.
+    fn read_records_lenient(
+        &self,
+        contract: &Contract,
+        committed: Option<&git::read::CommittedView<'_>>,
+    ) -> Result<LenientRead> {
+        let mut flawed = BTreeSet::new();
+        let mut records = BTreeMap::new();
+        let paths = committed.map(|view| view.paths()).transpose()?;
+        let (entries, mut issues, mut unreadable) =
+            self.scan_entries(contract, paths.as_deref())?;
+        for entry in entries {
+            let bytes = if let Some(view) = committed {
+                view.bytes(&entry.path)?
+            } else {
+                match self.working_bytes(&entry.path) {
+                    Ok(bytes) => bytes,
+                    // A result directory without its README, or a plain file
+                    // named like one, is one damaged record, not an unreadable
+                    // corpus: name it and keep reading the rest.
+                    Err(Error::Io(error)) => {
+                        issues.push(CorpusIssue {
+                            path: entry.path.clone(),
+                            field: None,
+                            message: unreadable_file(&entry, &error),
+                        });
+                        unreadable.insert(entry.id);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
+            let record = match self.decode_record(contract, &entry, &bytes) {
+                Ok(record) => record,
+                Err(Error::Corpus(found)) => {
+                    issues.extend(found);
+                    match partial_record(&entry, &bytes) {
+                        Some(partial) if !records.contains_key(&entry.id) => {
+                            flawed.insert(entry.id.clone());
+                            records.insert(entry.id.clone(), partial);
+                        }
+                        _ => {
+                            unreadable.insert(entry.id);
+                        }
+                    }
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if let Some(first) = records
+                .get(&record.id)
+                .map(|first: &Record| first.path.clone())
+            {
+                issues.push(CorpusIssue {
+                    path: entry.path,
+                    field: Some("id".into()),
+                    message: format!(
+                        "{} is already used by {first}; ids must be unique",
+                        entry.id
+                    ),
+                });
+                continue;
+            }
+            records.insert(record.id.clone(), record);
+        }
+        Ok(LenientRead {
+            records,
+            issues,
+            unreadable,
+            flawed,
+        })
+    }
 }
 
 /// Why a record file named by its directory entry could not be read.
@@ -496,7 +502,7 @@ fn safe_path(root: &Path, relative: &Path) -> Result<PathBuf> {
     if relative.is_absolute()
         || relative
             .components()
-            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
     {
         return Err(Error::Invalid(
             "Corpus path must be relative without traversal".into(),

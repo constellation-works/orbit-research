@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
+
 const WORKSPACE: &str = "assess-installed-test";
 
 struct Fixture {
@@ -33,10 +34,10 @@ impl Fixture {
         let temp = tempfile::tempdir().expect("private fixture");
         let base = temp.path().canonicalize().expect("physical fixture root");
         let fixture = Self {
+            _temp: temp,
             root: base.join("corpus"),
             home: base.join("home"),
             orbit,
-            _temp: temp,
         };
         fs::create_dir(&fixture.home).expect("private HOME");
         let root = fixture.root.to_str().expect("UTF-8 path").to_owned();

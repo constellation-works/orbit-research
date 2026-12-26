@@ -1,21 +1,25 @@
 //! Record edit policy and whole-corpus checks shared by both writer modes.
 //! Nothing here reads Git or the clock: callers pass records, bytes and dates.
-use crate::{
-    Error, Result, record,
-    validation::{Contract, validate_records},
-};
+
 use orbit_research_common::Record;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::Path};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use crate::validation::{Contract, validate_records};
+use crate::{Error, Result, record};
 
 /// Requested changes to an existing record. `None` keeps the current value.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Edit {
+    /// The new title.
     pub title: Option<String>,
     /// Complete Markdown body after the frontmatter.
     pub body: Option<String>,
+    /// The complete new tag list.
     pub tags: Option<Vec<String>>,
+    /// The new status, one the owner schema allows for the kind.
     pub status: Option<String>,
     /// Research only: hypotheses this result tests.
     pub tests: Option<Vec<String>>,
@@ -39,10 +43,13 @@ impl Edit {
     }
 }
 
+/// The Orbit task and run a research record came from.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct OrbitLink {
+    /// The Orbit task id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    /// The Orbit run id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
 }
@@ -50,10 +57,15 @@ pub struct OrbitLink {
 /// One explicit verdict on a hypothesis revision. The writer never infers it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Assessment {
+    /// The research record that holds the evidence.
     pub research: String,
+    /// The hypothesis revision the verdict is about.
     pub revision: u64,
+    /// The verdict, one the owner schema allows.
     pub verdict: String,
+    /// How strong the evidence is, in a word the owner schema allows.
     pub strength: String,
+    /// A remark kept with the verdict.
     pub note: Option<String>,
 }
 
@@ -199,7 +211,10 @@ pub(crate) fn assess(
             record.id, assessment.revision
         )));
     }
-    match records.iter().find(|r| r.id == assessment.research) {
+    match records
+        .iter()
+        .find(|record| record.id == assessment.research)
+    {
         Some(research) if research.kind == "R" => (),
         Some(other) => {
             return Err(Error::Invalid(format!(
@@ -286,11 +301,13 @@ pub(crate) fn check_records(
     text: &str,
 ) -> Result<()> {
     let (metadata, body) = record::parse(path, text)?;
-    let mut all: BTreeMap<String, Record> =
-        records.iter().map(|r| (r.id.clone(), r.clone())).collect();
+    let mut all: BTreeMap<String, Record> = records
+        .iter()
+        .map(|record| (record.id.clone(), record.clone()))
+        .collect();
     let changed = all
         .values_mut()
-        .find(|r| r.path == path)
+        .find(|record| record.path == path)
         .ok_or_else(|| Error::Invalid(format!("{path} is not a corpus record")))?;
     contract.validate(&metadata, path, &changed.kind)?;
     if metadata["id"] != changed.id.as_str() {

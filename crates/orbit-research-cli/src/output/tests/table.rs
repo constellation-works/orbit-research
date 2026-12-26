@@ -1,7 +1,5 @@
-use super::super::{
-    sink::{Mode, OutputMode, OutputSink},
-    table::render_records,
-};
+use crate::output::sink::{Mode, OutputMode, OutputSink};
+use crate::output::table::render_records;
 
 fn sink(mode: Mode, width: usize) -> OutputSink {
     match mode {

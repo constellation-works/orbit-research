@@ -3,24 +3,13 @@
 //! The primary-mode writer and explicit operational-state preparation spawn
 //! processes here. Every read used by
 //! the plugin-sandboxed read/validate path is in-process; see [`read`].
-use crate::{Error, Result, corpus::Corpus};
-use std::process::{Command, Output};
 
 pub(crate) mod read;
 
-pub(crate) fn command_error(operation: &str, output: &Output) -> Error {
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let detail = [stderr.trim(), stdout.trim()]
-        .into_iter()
-        .filter(|stream| !stream.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
-    Error::Internal(format!(
-        "git {operation} failed ({}): {detail}",
-        output.status
-    ))
-}
+use std::process::{Command, Output};
+
+use crate::corpus::Corpus;
+use crate::{Error, Result};
 
 impl Corpus {
     pub(crate) fn is_ignored(&self, relative: &str) -> Result<bool> {
@@ -40,6 +29,7 @@ impl Corpus {
             .git_bytes(&["ls-files", "-z", "--cached", "--", relative])?
             .is_empty())
     }
+
     pub(crate) fn ensure_repository(&self) -> Result<()> {
         read::ensure_repository(self.root())
     }
@@ -49,14 +39,17 @@ impl Corpus {
         read::head_commit(self.root())
     }
 
+    /// Whether `reference` contains the commit `revision`.
     pub fn published(&self, revision: &str, reference: &str) -> Result<bool> {
         read::published(self.root(), revision, reference)
     }
 
+    /// The Git blob id of `path` at `revision`.
     pub fn committed_blob(&self, revision: &str, path: &str) -> Result<String> {
         read::committed_blob(self.root(), revision, path)
     }
 
+    /// The bytes of the regular file `path` at `revision`.
     pub fn committed_bytes(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
         read::committed_bytes(self.root(), revision, path)
     }
@@ -97,6 +90,20 @@ impl Corpus {
     pub(crate) fn hash_bytes(&self, bytes: &[u8]) -> Result<String> {
         Ok(read::hash_bytes(bytes))
     }
+}
+
+pub(crate) fn command_error(operation: &str, output: &Output) -> Error {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let detail = [stderr.trim(), stdout.trim()]
+        .into_iter()
+        .filter(|stream| !stream.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    Error::Internal(format!(
+        "git {operation} failed ({}): {detail}",
+        output.status
+    ))
 }
 
 /// Every Git subprocess acts on its explicit corpus, including when invoked

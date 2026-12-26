@@ -1,11 +1,16 @@
-use crate::corpus::Corpus;
-use std::{fs, path::Path, process::Command};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
 
+use crate::corpus::Corpus;
+
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
+
 /// Re-exec marker: when set, this process is the PATH-cleared child spawned by
 /// `read_and_validate_paths_do_not_spawn_a_process` below, not the top-level test run.
 const REEXEC_ENV: &str = "ORBIT_RESEARCH_GIT_FREE_CHILD";
+
 const REEXEC_ROOT_ENV: &str = "ORBIT_RESEARCH_GIT_FREE_CHILD_ROOT";
 
 fn git(root: &Path, args: &[&str]) -> String {

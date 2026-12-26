@@ -20,14 +20,18 @@
 //!   target. It never follows a symlink;
 //! - every failure, including a sandbox that denies the write, falls back to
 //!   the live query.
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const STATE_PATH: &str = "_data/orbit-research-operations";
+
 const MARKER: &str = ".layout";
+
 const DIRECTORY: &str = "acceptance";
+
 /// Entries are a few dozen bytes; refuse to read anything much larger.
 const MAX_ENTRY_BYTES: u64 = 4096;
 
@@ -59,18 +63,18 @@ fn directory(workspace: &Path) -> Option<PathBuf> {
 fn file_name(entry: &Entry) -> Option<String> {
     let id = &entry.research_id;
     let valid_id =
-        id.len() == 4 && id.starts_with('R') && id[1..].bytes().all(|b| b.is_ascii_digit());
-    let valid_blob =
-        (40..=64).contains(&entry.blob.len()) && entry.blob.bytes().all(|b| b.is_ascii_hexdigit());
+        id.len() == 4 && id.starts_with('R') && id[1..].bytes().all(|byte| byte.is_ascii_digit());
+    let valid_blob = (40..=64).contains(&entry.blob.len())
+        && entry.blob.bytes().all(|byte| byte.is_ascii_hexdigit());
     if !valid_id || !valid_blob || entry.task.is_empty() || entry.task.len() > 100 {
         return None;
     }
     let task: String = entry
         .task
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '.') {
-                c
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '.') {
+                character
             } else {
                 '_'
             }

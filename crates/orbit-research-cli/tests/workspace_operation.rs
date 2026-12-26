@@ -1,9 +1,18 @@
+//! `workspace prepare-operations`: moving request state without touching records.
+
 use serde_json::Value;
-use std::{
-    fs,
-    path::Path,
-    process::{Command, Output},
-};
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+#[derive(Debug, PartialEq)]
+struct CanonicalState {
+    revision: String,
+    index: Vec<u8>,
+    question: Vec<u8>,
+    schema: Vec<u8>,
+    ignore: Vec<u8>,
+}
 
 fn isolate(command: &mut Command) {
     command
@@ -70,8 +79,13 @@ fn legacy_corpus() -> tempfile::TempDir {
         "_data/**\n!_data/**/\n!_data/**/manifest.json\n",
     )
     .expect("write owner ignore policy");
-    fs::write(root.join("questions/Q001-preserve.md"), "---\nid: Q001\ntitle: Preserve\nstatus: open\ntags: [evidence]\nderived_from: []\ncreated: 2026-09-01\nupdated: 2026-09-01\nanswered_by: []\n---\nScientific question bytes stay unchanged.\n")
-        .expect("write canonical question");
+    fs::write(
+        root.join("questions/Q001-preserve.md"),
+        "---\nid: Q001\ntitle: Preserve\nstatus: \
+        open\ntags: [evidence]\nderived_from: []\ncreated: 2026-09-01\nupdated: 2026-09-01\n\
+        answered_by: []\n---\nScientific question bytes stay unchanged.\n",
+    )
+    .expect("write canonical question");
     git(root, &["init", "-q", "-b", "main"]);
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "-m", "Legacy corpus"]);
@@ -113,15 +127,6 @@ fn refusal(output: &Output) -> String {
         .as_str()
         .expect("error message")
         .to_owned()
-}
-
-#[derive(Debug, PartialEq)]
-struct CanonicalState {
-    revision: String,
-    index: Vec<u8>,
-    question: Vec<u8>,
-    schema: Vec<u8>,
-    ignore: Vec<u8>,
 }
 
 fn canonical_state(root: &Path) -> CanonicalState {
@@ -178,7 +183,8 @@ fn legacy_preparation_is_explicit_and_idempotent_without_scientific_or_git_write
     assert_eq!(canonical_state(root), before);
 
     let receipt_name = format!("{}.json", "1".repeat(64));
-    let receipt = b"\n{\n  \"request_key\": \"legacy-private\",\n  \"result\": {\"id\": \"Q001\", \"mode\": \"primary\"}\n}\n";
+    let receipt = b"\n{\n  \"request_key\": \"legacy-private\",\n  \"result\": {\"id\": \"Q001\", \
+        \"mode\": \"primary\"}\n}\n";
     let legacy = root.join(".git/orbit-research-operations");
     fs::create_dir(&legacy).expect("legacy request log");
     fs::write(legacy.join(&receipt_name), receipt).expect("raw legacy receipt");

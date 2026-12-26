@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const SKILL: &str = include_str!("../../../.orbit-plugin/skills/loop/SKILL.md");
+
 const LOOP: &str = "## The loop";
+
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 
 /// A stub `orbit`: logs each call, keeps one task and answers the two
@@ -263,7 +265,7 @@ fn the_skills_loop_reaches_plan_and_link_as_written() {
     assert!(
         hypothesis["git_blob"]
             .as_str()
-            .is_some_and(|b| !b.is_empty())
+            .is_some_and(|blob| !blob.is_empty())
     );
     assert_eq!(hypothesis["metadata"]["revision"], 1);
     let result = show("R001");

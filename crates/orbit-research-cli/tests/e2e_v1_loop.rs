@@ -41,7 +41,6 @@
 
 mod common;
 
-use common::{Installed, Mcp, json_output, mcp_output};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Display};
@@ -54,8 +53,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use common::{Installed, Mcp, json_output, mcp_output};
+
 const WORKSPACE: &str = "research-e2e";
+
 const QUESTION: &str = "Does the mean of a small sample agree with its shuffled control?";
+
 /// Generous for a scripted run; a hang must fail the test, not the CI job.
 const JOB_LIMIT: Duration = Duration::from_secs(600);
 
@@ -84,58 +87,6 @@ impl Scenario {
             self.0
         );
         self.note(format!("ok: {what} (`{needle}`)"));
-    }
-}
-
-/// Run `command` to completion or fail after `limit`. Output is collected
-/// off-thread; a detached Orbit worker that keeps a pipe open cannot hold the
-/// test up, because collection stops shortly after the child exits.
-fn bounded(mut command: Command, limit: Duration) -> Output {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("start bounded command");
-    let collect = |mut pipe: Box<dyn Read + Send>| {
-        let bytes = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&bytes);
-        let reader = thread::spawn(move || {
-            let mut chunk = [0_u8; 8192];
-            while let Ok(read) = pipe.read(&mut chunk) {
-                if read == 0 {
-                    break;
-                }
-                sink.lock()
-                    .expect("output sink")
-                    .extend_from_slice(&chunk[..read]);
-            }
-        });
-        (bytes, reader)
-    };
-    let (stdout, stdout_reader) = collect(Box::new(child.stdout.take().expect("stdout pipe")));
-    let (stderr, stderr_reader) = collect(Box::new(child.stderr.take().expect("stderr pipe")));
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("poll command") {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("command exceeded {limit:?}: {command:?}");
-        }
-        thread::sleep(Duration::from_millis(100));
-    };
-    let grace = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < grace && !(stdout_reader.is_finished() && stderr_reader.is_finished()) {
-        thread::sleep(Duration::from_millis(50));
-    }
-    let take = |bytes: &Arc<Mutex<Vec<u8>>>| bytes.lock().expect("collected output").clone();
-    Output {
-        status,
-        stdout: take(&stdout),
-        stderr: take(&stderr),
     }
 }
 
@@ -172,14 +123,6 @@ struct Lab {
     branch: String,
 }
 
-impl Deref for Lab {
-    type Target = Installed;
-
-    fn deref(&self) -> &Installed {
-        &self.installed
-    }
-}
-
 impl Lab {
     fn new() -> Self {
         let installed = Installed::new(WORKSPACE);
@@ -198,13 +141,15 @@ impl Lab {
         .expect("local validate activity");
         installed.install();
 
+        let control = installed.root.join("agent-control");
+        let branch = installed
+            .git_text(&["rev-parse", "--abbrev-ref", "HEAD"])
+            .trim()
+            .to_owned();
         let lab = Self {
-            control: installed.root.join("agent-control"),
-            branch: installed
-                .git_text(&["rev-parse", "--abbrev-ref", "HEAD"])
-                .trim()
-                .to_owned(),
             installed,
+            control,
+            branch,
         };
         // A runner with no provider CLI leaves every crew disabled. Enable the
         // `sol` crew (the Codex lane) and make it the default so linked tasks
@@ -474,6 +419,7 @@ impl Lab {
         );
         let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
         JobRun {
+            id,
             state: text(&raw["state"]),
             error: text(&raw["error"]),
             steps: shown["steps"]
@@ -490,7 +436,6 @@ impl Lab {
                 })
                 .collect(),
             pipeline: raw["pipeline"].clone(),
-            id,
         }
     }
 
@@ -499,6 +444,66 @@ impl Lab {
             .lines()
             .map(str::to_owned)
             .collect()
+    }
+}
+
+impl Deref for Lab {
+    type Target = Installed;
+
+    fn deref(&self) -> &Installed {
+        &self.installed
+    }
+}
+
+/// Run `command` to completion or fail after `limit`. Output is collected
+/// off-thread; a detached Orbit worker that keeps a pipe open cannot hold the
+/// test up, because collection stops shortly after the child exits.
+fn bounded(mut command: Command, limit: Duration) -> Output {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start bounded command");
+    let collect = |mut pipe: Box<dyn Read + Send>| {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&bytes);
+        let reader = thread::spawn(move || {
+            let mut chunk = [0_u8; 8192];
+            while let Ok(read) = pipe.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                sink.lock()
+                    .expect("output sink")
+                    .extend_from_slice(&chunk[..read]);
+            }
+        });
+        (bytes, reader)
+    };
+    let (stdout, stdout_reader) = collect(Box::new(child.stdout.take().expect("stdout pipe")));
+    let (stderr, stderr_reader) = collect(Box::new(child.stderr.take().expect("stderr pipe")));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("poll command") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("command exceeded {limit:?}: {command:?}");
+        }
+        thread::sleep(Duration::from_millis(100));
+    };
+    let grace = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < grace && !(stdout_reader.is_finished() && stderr_reader.is_finished()) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let take = |bytes: &Arc<Mutex<Vec<u8>>>| bytes.lock().expect("collected output").clone();
+    Output {
+        status,
+        stdout: take(&stdout),
+        stderr: take(&stderr),
     }
 }
 
@@ -534,14 +539,14 @@ fn v1_research_loop_on_a_disposable_corpus() {
     assert_eq!(lab.porcelain(), "", "the corpus starts clean");
 
     // ---- 1. capture and return -------------------------------------------
-    let s = Scenario("capture-and-return");
+    let scenario = Scenario("capture-and-return");
     let captured = lab.research(&["capture", "--text", QUESTION, "--tag", "e2e"]);
-    s.eq(
+    scenario.eq(
         "capture reserves Q001 in primary mode",
         captured["id"].clone(),
         json!("Q001"),
     );
-    s.eq("capture mode", captured["mode"].clone(), json!("primary"));
+    scenario.eq("capture mode", captured["mode"].clone(), json!("primary"));
     // Every call below is a new process: nothing is cached between them.
     let listed = lab.research(&["list"]);
     let questions: Vec<&Value> = listed["records"]
@@ -550,49 +555,49 @@ fn v1_research_loop_on_a_disposable_corpus() {
         .iter()
         .filter(|record| record["kind"] == "Q")
         .collect();
-    s.eq(
+    scenario.eq(
         "a fresh `list` process returns the question",
         questions.len(),
         1,
     );
-    s.eq(
+    scenario.eq(
         "question title",
         questions[0]["metadata"]["title"].clone(),
         json!(QUESTION),
     );
     let via_plugin = lab.plugin("list", &json!({}));
-    s.eq(
+    scenario.eq(
         "the installed plugin's `list` returns it too",
         via_plugin["records"][0]["id"].clone(),
         json!("Q001"),
     );
-    s.eq(
+    scenario.eq(
         "capture created no Orbit task",
         (lab.tasks().len(), lab.research(&["work-links"])),
         (0, json!([])),
     );
-    s.eq(
+    scenario.eq(
         "panel open-questions shows it with no task",
         stable(&lab.panel("open-questions")),
         json!([{"id": "Q001", "question": QUESTION, "tags": "e2e", "tasks": null}]),
     );
-    s.contains(
+    scenario.contains(
         "panel awaiting-acceptance starts empty",
         &status_row(&lab.panel("awaiting-acceptance")),
         "No delivered results yet",
     );
-    s.contains(
+    scenario.contains(
         "panel hypotheses starts empty",
         &status_row(&lab.panel("hypotheses")),
         "No hypotheses yet",
     );
     let health = lab.panel("corpus-health");
-    s.eq(
+    scenario.eq(
         "panel corpus-health is valid",
         health["Corpus"].clone(),
         json!("Valid"),
     );
-    s.eq(
+    scenario.eq(
         "panel corpus-health counts the question",
         health["Questions"].clone(),
         json!("1 (1 open)"),
@@ -600,10 +605,10 @@ fn v1_research_loop_on_a_disposable_corpus() {
     assert_eq!(lab.porcelain(), "", "capture leaves the corpus clean");
 
     // ---- 2. reserve and link ---------------------------------------------
-    let s = Scenario("reserve-and-link");
+    let scenario = Scenario("reserve-and-link");
     let h1 = lab.create("H", "The sample mean equals its control", &["Q001"], "h1");
     let h2 = lab.create("H", "The control is unbiased", &["Q001"], "h2");
-    s.eq("hypotheses", (h1.as_str(), h2.as_str()), ("H001", "H002"));
+    scenario.eq("hypotheses", (h1.as_str(), h2.as_str()), ("H001", "H002"));
     // R001 positive, R002 failed controls, R003..R006 the four gate failures,
     // R007 never dispatched.
     let plan: Vec<(&str, &str, &str, &str)> = vec![
@@ -623,15 +628,15 @@ fn v1_research_loop_on_a_disposable_corpus() {
             &["Q001", *hypothesis],
             &format!("reserve-{research}"),
         );
-        s.eq("reserved id", id.as_str(), *research);
+        scenario.eq("reserved id", id.as_str(), *research);
         let stub = lab.metadata(research);
-        s.eq(
+        scenario.eq(
             &format!("{research} is a planned stub"),
             stub["status"].clone(),
             json!("planned"),
         );
         let created = lab.link(research);
-        s.eq(
+        scenario.eq(
             &format!("link {research} creates a task"),
             created["created"].clone(),
             json!(true),
@@ -639,24 +644,24 @@ fn v1_research_loop_on_a_disposable_corpus() {
         let task = created["task_id"].as_str().expect("task id").to_owned();
         task_of.insert(*research, task);
     }
-    s.eq(
+    scenario.eq(
         "exactly one task per reserved record",
         lab.tasks().len(),
         plan.len(),
     );
     let r1_task = task_of["R001"].clone();
     let retry = lab.link("R001");
-    s.eq(
+    scenario.eq(
         "identical retry adopts the task",
         retry["created"].clone(),
         json!(false),
     );
-    s.eq(
+    scenario.eq(
         "retry names the same task",
         retry["task_id"].clone(),
         json!(r1_task),
     );
-    s.eq("the retry created nothing", lab.tasks().len(), plan.len());
+    scenario.eq("the retry created nothing", lab.tasks().len(), plan.len());
     // A contribution plan's narrower scope passes link only for its own unit
     // and only inside the reserved R; a mismatch reaches Orbit as no task.
     // (The accepted contribution and synthesis scopes are pinned against a
@@ -677,12 +682,12 @@ fn v1_research_loop_on_a_disposable_corpus() {
     mismatched["research_id"] = json!("R007");
     mismatched["request_key"] = json!("link-R007-mismatch");
     let refused = lab.plugin_refusal("link", &mismatched);
-    s.eq(
+    scenario.eq(
         "a mismatched contribution scope is refused",
         refused["code"].clone(),
         json!("invalid_request"),
     );
-    s.eq(
+    scenario.eq(
         "the refused scope created no task",
         lab.tasks().len(),
         plan.len(),
@@ -691,12 +696,12 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "orbit.task.show",
         &json!({"id": r1_task, "fields": ["status", "tags", "context_files", "resolved_crew"]}),
     );
-    s.eq(
+    scenario.eq(
         "linked task starts proposed",
         shown["status"].clone(),
         json!("proposed"),
     );
-    s.eq(
+    scenario.eq(
         "context_files names the reserved record",
         shown["context_files"].clone(),
         json!([format!(
@@ -704,17 +709,17 @@ fn v1_research_loop_on_a_disposable_corpus() {
             lab.readme_path("R001").trim_end_matches("/README.md")
         )]),
     );
-    s.check(
+    scenario.check(
         "the task carries its request tag",
         shown["tags"].to_string().contains("research-request:"),
         &shown["tags"],
     );
-    s.eq(
+    scenario.eq(
         "the task drew the scripted crew",
         shown["resolved_crew"].clone(),
         json!("sol"),
     );
-    s.eq(
+    scenario.eq(
         "panel hypotheses lists both as not assessed",
         stable(&lab.panel("hypotheses"))
             .as_array()
@@ -736,13 +741,13 @@ fn v1_research_loop_on_a_disposable_corpus() {
     assert_eq!(lab.porcelain(), "", "linking keeps the corpus clean");
 
     // ---- 3. investigation (the real job, a scripted agent) ---------------
-    let s = Scenario("investigation");
+    let scenario = Scenario("investigation");
     let base = lab.head();
     let t1 = task_of["R001"].clone();
     lab.approve(&t1);
     let run1 = lab.run_job(&t1, "R001", "valid");
-    s.note(run1.summary());
-    s.eq(
+    scenario.note(run1.summary());
+    scenario.eq(
         "the run succeeds",
         (run1.state.as_str(), run1.error.as_str()),
         ("success", ""),
@@ -755,7 +760,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "merge",
         "mark_review",
     ] {
-        s.check(
+        scenario.check(
             &format!("step `{step}` completed"),
             run1.pipeline.get(step).is_some(),
             run1.pipeline
@@ -764,18 +769,18 @@ fn v1_research_loop_on_a_disposable_corpus() {
         );
     }
     let validated = run1.pipeline["validate"].to_string();
-    s.note(format!("validate step output: {validated}"));
-    s.contains(
+    scenario.note(format!("validate step output: {validated}"));
+    scenario.contains(
         "the validate gate named the delivered record",
         &validated,
         "R001",
     );
-    s.eq(
+    scenario.eq(
         "the task reached review",
         lab.task_status(&t1),
         "review".to_owned(),
     );
-    s.eq(
+    scenario.eq(
         "the task records the delivering run",
         lab.orbit_tool(
             "orbit.task.show",
@@ -784,29 +789,29 @@ fn v1_research_loop_on_a_disposable_corpus() {
             .clone(),
         json!(run1.id),
     );
-    s.eq(
+    scenario.eq(
         "the agent ran under the codex executor lane",
         run1.pipeline["investigate"]["provider"].clone(),
         json!("codex"),
     );
-    s.eq(
+    scenario.eq(
         "the agent reported the reserved record",
         run1.pipeline["investigate"]["research_id"].clone(),
         json!("R001"),
     );
     let r1 = lab.metadata("R001");
-    s.eq("R001 is done", r1["status"].clone(), json!("done"));
-    s.eq(
+    scenario.eq("R001 is done", r1["status"].clone(), json!("done"));
+    scenario.eq(
         "R001 frontmatter binds the task and run",
         r1["orbit"].clone(),
         json!({"task": t1, "run": run1.id}),
     );
-    s.check(
+    scenario.check(
         "the delivery landed on the base branch",
         lab.head() != base,
         lab.head(),
     );
-    s.eq(
+    scenario.eq(
         "the delivery commit's files",
         lab.files_in_head(),
         [
@@ -819,7 +824,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
         .map(str::to_owned)
         .collect(),
     );
-    s.eq(
+    scenario.eq(
         "input bytes stay uncommitted",
         lab.git_text(&["ls-files", "research/R001-positive-result/data/sample.csv"]),
         String::new(),
@@ -829,18 +834,18 @@ fn v1_research_loop_on_a_disposable_corpus() {
             .join("research/R001-positive-result/README.md"),
     )
     .expect("delivered README");
-    s.contains(
+    scenario.contains(
         "the README has the Result section",
         &readme,
         "the control passed",
     );
     let check = lab.plugin("check", &json!({}));
-    s.eq(
+    scenario.eq(
         "the delivered corpus checks valid",
         check["valid"].clone(),
         json!(true),
     );
-    s.eq(
+    scenario.eq(
         "the checkout is clean after delivery",
         lab.porcelain(),
         String::new(),
@@ -875,7 +880,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
     s6.contains("the Result says inconclusive", &readme, "inconclusive");
 
     // ---- 4. validation gate ----------------------------------------------
-    let s = Scenario("validation-gate");
+    let scenario = Scenario("validation-gate");
     let delivered_head = lab.head();
     for (research, variant, reason) in [
         ("R003", "missing_section", "section_missing"),
@@ -886,43 +891,43 @@ fn v1_research_loop_on_a_disposable_corpus() {
         let task = task_of[research].clone();
         lab.approve(&task);
         let run = lab.run_job(&task, research, variant);
-        s.note(format!("{variant}: {}", run.summary()));
-        s.eq(
+        scenario.note(format!("{variant}: {}", run.summary()));
+        scenario.eq(
             &format!("{variant}: the run fails"),
             run.state.as_str(),
             "failed",
         );
         let failure = run.error.clone();
-        s.note(format!("{variant}: run error: {failure}"));
-        s.contains(
+        scenario.note(format!("{variant}: run error: {failure}"));
+        scenario.contains(
             &format!("{variant}: the plugin.tool_call validate step failed"),
             &failure,
             "plugin.tool_call",
         );
-        s.contains(
+        scenario.contains(
             &format!("{variant}: the finding names its reason"),
             &failure,
             reason,
         );
-        s.check(
+        scenario.check(
             &format!("{variant}: the agent ran and commit never did"),
             run.pipeline.get("investigate").is_some() && run.pipeline.get("commit").is_none(),
             run.pipeline
                 .as_object()
                 .map(|steps| steps.keys().collect::<Vec<_>>()),
         );
-        s.eq(
+        scenario.eq(
             &format!("{variant}: nothing landed"),
             lab.head(),
             delivered_head.clone(),
         );
         let status = lab.task_status(&task);
-        s.check(
+        scenario.check(
             &format!("{variant}: the task did not reach review"),
             status != "review" && status != "done",
             &status,
         );
-        s.eq(
+        scenario.eq(
             &format!("{variant}: the corpus is clean"),
             lab.porcelain(),
             String::new(),
@@ -930,9 +935,9 @@ fn v1_research_loop_on_a_disposable_corpus() {
     }
 
     // ---- panels after delivery, before acceptance ------------------------
-    let s = Scenario("panels-before-acceptance");
+    let scenario = Scenario("panels-before-acceptance");
     let awaiting = lab.panel("awaiting-acceptance");
-    s.eq(
+    scenario.eq(
         "both delivered results await acceptance",
         stable(&awaiting)
             .as_array()
@@ -953,14 +958,14 @@ fn v1_research_loop_on_a_disposable_corpus() {
     );
     let mut delivered_tasks = [t1.clone(), t2.clone()];
     delivered_tasks.sort();
-    s.eq(
+    scenario.eq(
         "open-questions lists the delivered tasks",
         stable(&lab.panel("open-questions"))[0]["tasks"].clone(),
         json!(delivered_tasks.join(", ")),
     );
 
     // ---- 5. acceptance ----------------------------------------------------
-    let s = Scenario("acceptance");
+    let scenario = Scenario("acceptance");
     for (research, why) in [
         ("R003", "a run that failed validation"),
         ("R007", "a task never dispatched"),
@@ -968,12 +973,12 @@ fn v1_research_loop_on_a_disposable_corpus() {
         let task = task_of[research].clone();
         let refused =
             lab.plugin_refusal("accept", &json!({"task_id": task, "research_id": research}));
-        s.eq(
+        scenario.eq(
             &format!("accept refuses {why}"),
             refused["code"].clone(),
             json!("refused"),
         );
-        s.contains(
+        scenario.contains(
             "the refusal explains the task state",
             refused["message"].as_str().unwrap_or_default(),
             "not `review` or `done`",
@@ -982,7 +987,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
             "orbit.task.show",
             &json!({"id": task, "fields": ["status", "artifacts"]}),
         );
-        s.check(
+        scenario.check(
             "the refused accept stored nothing",
             !artifacts.to_string().contains("research-acceptance.json"),
             &artifacts,
@@ -1003,31 +1008,31 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "--strength",
         "suggestive",
     ]);
-    s.contains(
+    scenario.contains(
         "assess refuses a delivered but unaccepted result",
         &refused,
         "research-acceptance.json",
     );
 
     let accepted = lab.plugin("accept", &json!({"task_id": t1, "research_id": "R001"}));
-    s.eq(
+    scenario.eq(
         "accept records the evidence",
         accepted["recorded"].clone(),
         json!(true),
     );
-    s.eq(
+    scenario.eq(
         "accepted run id",
         accepted["run_id"].clone(),
         json!(run1.id),
     );
     let commit = lab.head();
-    s.eq(
+    scenario.eq(
         "accepted commit is the published HEAD",
         accepted["commit"].clone(),
         json!(commit),
     );
     let r1_path = lab.readme_path("R001");
-    s.eq(
+    scenario.eq(
         "accepted blob is the delivered README",
         accepted["blob"].clone(),
         json!(
@@ -1038,7 +1043,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
     let stored = lab.artifact_get(&t1, "research-acceptance.json");
     let stored: Value = serde_json::from_str(stored["content"].as_str().expect("artifact content"))
         .expect("acceptance JSON");
-    s.eq(
+    scenario.eq(
         "research-acceptance.json is stored on the task",
         (
             stored["research_id"].clone(),
@@ -1054,12 +1059,12 @@ fn v1_research_loop_on_a_disposable_corpus() {
         ),
     );
     let again = lab.plugin("accept", &json!({"task_id": t1, "research_id": "R001"}));
-    s.eq(
+    scenario.eq(
         "re-running accept is idempotent",
         again["recorded"].clone(),
         json!(false),
     );
-    s.eq(
+    scenario.eq(
         "the retry returns the stored evidence",
         (
             again["commit"].clone(),
@@ -1072,12 +1077,12 @@ fn v1_research_loop_on_a_disposable_corpus() {
             accepted["run_id"].clone(),
         ),
     );
-    s.eq(
+    scenario.eq(
         "accept left the corpus clean",
         lab.porcelain(),
         String::new(),
     );
-    s.eq(
+    scenario.eq(
         "panel awaiting-acceptance drops the accepted result",
         stable(&lab.panel("awaiting-acceptance"))
             .as_array()
@@ -1156,37 +1161,37 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "--note",
         "control passed",
     ]);
-    s.eq(
+    scenario.eq(
         "assess after acceptance succeeds",
         lab.metadata("H001")["status"].clone(),
         json!("supported"),
     );
-    s.eq(
+    scenario.eq(
         "assess leaves the corpus clean",
         lab.porcelain(),
         String::new(),
     );
     // The assess commits moved HEAD past the commit R001 was accepted at; a
     // retry with the same evidence is still idempotent and keeps that commit.
-    s.check(
+    scenario.check(
         "the assess commits moved HEAD past the accepted commit",
         lab.head() != commit,
         (lab.head(), &commit),
     );
     let after_assess = lab.plugin("accept", &json!({"task_id": t1, "research_id": "R001"}));
-    s.eq(
+    scenario.eq(
         "re-running accept after later commits stays idempotent",
         after_assess["recorded"].clone(),
         json!(false),
     );
-    s.eq(
+    scenario.eq(
         "the retry keeps the first accepted commit",
         after_assess["commit"].clone(),
         json!(commit),
     );
 
     // ---- 7. revised hypothesis -------------------------------------------
-    let s = Scenario("revised-hypothesis");
+    let scenario = Scenario("revised-hypothesis");
     let old_h1_blob = lab.blob("H001");
     let revised = lab.research(&[
         "revise",
@@ -1197,23 +1202,23 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "--body",
         "The sample mean equals its control on any resample.",
     ]);
-    s.eq(
+    scenario.eq(
         "the revision is committed in primary mode",
         revised["mode"].clone(),
         json!("primary"),
     );
     let h1_meta = lab.metadata("H001");
-    s.eq(
+    scenario.eq(
         "the revision bumped to 2",
         h1_meta["revision"].clone(),
         json!(2),
     );
-    s.eq(
+    scenario.eq(
         "the status reopened",
         h1_meta["status"].clone(),
         json!("open"),
     );
-    s.eq(
+    scenario.eq(
         "the earlier assessment stays on revision 1",
         h1_meta["assessments"]
             .as_array()
@@ -1244,14 +1249,14 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "--strength",
         "anecdote",
     ]);
-    s.contains(
+    scenario.contains(
         "assess against a missing revision refuses",
         &refused,
         "no revision 3",
     );
 
     // ---- 8. concurrency ---------------------------------------------------
-    let s = Scenario("concurrency");
+    let scenario = Scenario("concurrency");
     let before = lab.head();
     let writers: Vec<Value> = thread::scope(|scope| {
         let handles: Vec<_> = (0..4)
@@ -1279,7 +1284,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
         .iter()
         .map(|created| created["id"].as_str().expect("id").to_owned())
         .collect();
-    s.eq(
+    scenario.eq(
         "four simultaneous primary writes get distinct ids",
         ids,
         ["Q002", "Q003", "Q004", "Q005"]
@@ -1287,14 +1292,14 @@ fn v1_research_loop_on_a_disposable_corpus() {
             .map(str::to_owned)
             .collect(),
     );
-    s.eq(
+    scenario.eq(
         "each write is its own commit",
         lab.git_text(&["rev-list", "--count", &format!("{before}..HEAD")])
             .trim()
             .to_owned(),
         "4".to_owned(),
     );
-    s.eq(
+    scenario.eq(
         "the corpus is clean after the race",
         lab.porcelain(),
         String::new(),
@@ -1308,28 +1313,28 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "--body",
         "A stale edit.",
     ]);
-    s.contains(
+    scenario.contains(
         "a stale expected blob refuses",
         &refused,
         "has changed since you read it",
     );
 
     // ---- 9. sandbox -------------------------------------------------------
-    let s = Scenario("sandbox");
+    let scenario = Scenario("sandbox");
     let backend = &lab.manifest["spec"]["backend"];
-    s.eq(
+    scenario.eq(
         "the backend runs in Orbit's default sandbox",
         backend["sandbox"].clone(),
         json!("default"),
     );
     let manifest_text =
         fs::read_to_string(lab.source.join(".orbit-plugin/plugin.yaml")).expect("manifest");
-    s.check(
+    scenario.check(
         "the manifest names no unsandboxed grant",
         !manifest_text.contains("unsandboxed"),
         "unsandboxed",
     );
-    s.check(
+    scenario.check(
         "the manifest declares no requires.programs",
         lab.manifest["spec"]["requires"].get("programs").is_none(),
         &lab.manifest["spec"]["requires"],
@@ -1339,7 +1344,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
         .args(["plugin", "doctor", "--format", "json"])
         .output()
         .expect("orbit plugin doctor");
-    s.check(
+    scenario.check(
         "plugin doctor exits clean",
         doctor.status.success(),
         &doctor,
@@ -1351,15 +1356,15 @@ fn v1_research_loop_on_a_disposable_corpus() {
         .iter()
         .find(|row| row["plugin"] == "research")
         .expect("a doctor row for the research plugin");
-    s.note(format!("doctor: {research}"));
-    s.eq(
+    scenario.note(format!("doctor: {research}"));
+    scenario.eq(
         "doctor has nothing to report for research",
         research["message"].clone(),
         json!(""),
     );
 
     // ---- 10. corpus independence -----------------------------------------
-    let s = Scenario("corpus-independence");
+    let scenario = Scenario("corpus-independence");
     let tracked = lab.git_text(&["ls-files"]);
     let allowed = [
         ".gitignore",
@@ -1374,7 +1379,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
         .lines()
         .filter(|path| !allowed.iter().any(|prefix| path.starts_with(prefix)))
         .collect();
-    s.eq(
+    scenario.eq(
         "only owner-layout paths are tracked",
         strays,
         Vec::<&str>::new(),
@@ -1401,19 +1406,19 @@ fn v1_research_loop_on_a_disposable_corpus() {
             mentions.insert(format!("{path}: observatory"));
         }
     }
-    s.eq(
+    scenario.eq(
         "no tracked file names Observatory, Nebula or a sibling path",
         mentions,
         BTreeSet::new(),
     );
-    s.eq(
+    scenario.eq(
         "the corpus has no remote",
         lab.git_text(&["remote"]).trim().to_owned(),
         String::new(),
     );
     let temp_root = lab.root.to_str().expect("UTF-8 root").to_owned();
     let worktrees = lab.git_text(&["worktree", "list", "--porcelain"]);
-    s.check(
+    scenario.check(
         "every worktree lives inside the disposable root",
         worktrees
             .lines()
@@ -1421,7 +1426,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
             .all(|path| path.starts_with(&temp_root)),
         &worktrees,
     );
-    s.eq(
+    scenario.eq(
         "the corpus was initialised from the bundled schema",
         fs::read(lab.repository.join("_scripts/schema.json")).expect("corpus schema"),
         fs::read(common::repository_root().join("crates/orbit-research-store/assets/schema.json"))
@@ -1429,8 +1434,8 @@ fn v1_research_loop_on_a_disposable_corpus() {
     );
 
     // ---- panels: the resulting state, through the CLI and through MCP ----
-    let s = Scenario("panels-after-loop");
-    s.eq(
+    let scenario = Scenario("panels-after-loop");
+    scenario.eq(
         "hypotheses: the revision history and verdicts",
         stable(&lab.panel("hypotheses"))
             .as_array()
@@ -1471,37 +1476,37 @@ fn v1_research_loop_on_a_disposable_corpus() {
         ],
     );
     let health = lab.panel("corpus-health");
-    s.eq(
+    scenario.eq(
         "corpus-health: valid",
         health["Corpus"].clone(),
         json!("Valid"),
     );
-    s.eq(
+    scenario.eq(
         "corpus-health: questions",
         health["Questions"].clone(),
         json!("5 (5 open)"),
     );
-    s.eq(
+    scenario.eq(
         "corpus-health: hypotheses",
         health["Hypotheses"].clone(),
         json!("2 (1 open, 1 inconclusive)"),
     );
-    s.eq(
+    scenario.eq(
         "corpus-health: results",
         health["Results"].clone(),
         json!("7 (5 planned, 2 done)"),
     );
-    s.eq(
+    scenario.eq(
         "corpus-health: records",
         health["Records"].clone(),
         json!(14),
     );
-    s.contains(
+    scenario.contains(
         "awaiting-acceptance: nothing left",
         &status_row(&lab.panel("awaiting-acceptance")),
         "All 2 delivered results are accepted",
     );
-    s.eq(
+    scenario.eq(
         "open-questions: Q001 carries the two delivered tasks, the new questions none",
         stable(&lab.panel("open-questions"))
             .as_array()
@@ -1528,12 +1533,12 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "corpus-health",
     ] {
         let result = mcp.call(verb, json!({}));
-        s.check(
+        scenario.check(
             &format!("MCP {verb} answers"),
             result["isError"] != true,
             &result,
         );
-        s.eq(
+        scenario.eq(
             &format!("MCP {verb} equals the CLI answer"),
             stable_or_kv(&mcp_output(&result)),
             stable_or_kv(&lab.panel(verb)),
@@ -1544,7 +1549,7 @@ fn v1_research_loop_on_a_disposable_corpus() {
         "",
         "the whole loop leaves the corpus clean"
     );
-    s.note("the v1 loop completed on the disposable corpus");
+    scenario.note("the v1 loop completed on the disposable corpus");
 }
 
 fn stable_or_kv(value: &Value) -> Value {

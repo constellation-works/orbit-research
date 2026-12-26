@@ -1,7 +1,7 @@
 //! The canonical plugin installed into a private HOME, exercised through real Orbit.
+
 mod common;
 
-use common::{Installed, Mcp, assert_cli_refusal, json_output, mcp_output};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -9,7 +9,132 @@ use std::ops::Deref;
 use std::path::Path;
 use std::process::Output;
 
+use common::{Installed, Mcp, assert_cli_refusal, json_output, mcp_output};
+
 const WORKSPACE: &str = "research-v2-test";
+
+/// The shared installed-plugin fixture plus the one reserved research record
+/// this test's scenarios start from.
+struct Fixture {
+    installed: Installed,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let fixture = Self {
+            installed: Installed::new(WORKSPACE),
+        };
+        let output = fixture
+            .research_command()
+            .args(["research", "create", "--corpus"])
+            .arg(&fixture.repository)
+            .args([
+                "--kind",
+                "R",
+                "--status",
+                "planned",
+                "--title",
+                "Study",
+                "--body",
+                "Question under study",
+                "--request-key",
+                "reserve",
+                "--json",
+            ])
+            .output()
+            .expect("reserve a research record");
+        assert!(output.status.success(), "{output:?}");
+        fixture
+    }
+
+    fn assert_scientific_corpus_unchanged(&self, revision: &str) {
+        assert_eq!(self.git_text(&["rev-parse", "HEAD"]), revision);
+        assert_eq!(
+            self.git_text(&["status", "--porcelain", "--untracked-files=all"]),
+            "",
+            "operational linking keeps the scientific corpus clean"
+        );
+    }
+
+    fn restore_unprepared_legacy_journal(&self) {
+        let legacy = self.repository.join(".git/orbit-research-operations");
+        let prepared = self.repository.join("_data/orbit-research-operations");
+        assert!(
+            legacy.is_file(),
+            "fresh initialization leaves an old-client marker"
+        );
+        assert!(
+            prepared.is_dir(),
+            "fresh initialization prepares operations"
+        );
+        // Only this disposable corpus is reversed, before any task links exist.
+        fs::remove_file(&legacy).expect("remove the private fresh marker");
+        fs::remove_file(prepared.join(".layout")).expect("remove the private fresh ledger");
+        fs::rename(prepared, legacy).expect("model the previous journal layout");
+    }
+
+    fn prepare_operations(&self) {
+        let output = self
+            .research_command()
+            .args(["workspace", "prepare-operations"])
+            .arg(&self.repository)
+            .arg("--json")
+            .output()
+            .expect("prepare the private existing corpus");
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    /// Commit R001 the way a finished run leaves it: done, with the run's
+    /// task and run recorded in its frontmatter.
+    fn deliver_r001(&self, task: &str) {
+        let path = self.repository.join("research/R001-study/README.md");
+        let text = fs::read_to_string(&path).expect("reserved R001");
+        let (front, body) = text
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .expect("R001 frontmatter");
+        let front = front.replace("status: planned", "status: done");
+        fs::write(
+            &path,
+            format!("---\n{front}\norbit:\n  task: {task}\n  run: jrun-fixture\n---\n{body}"),
+        )
+        .expect("deliver R001");
+        for args in [
+            vec!["add", "--", "research"],
+            vec!["commit", "-m", "Deliver R001 as a finished run would"],
+        ] {
+            let output = self
+                .command_for(Path::new("git"))
+                .args(&args)
+                .output()
+                .expect("commit the delivered fixture result");
+            assert!(output.status.success(), "{args:?}: {output:?}");
+        }
+    }
+
+    fn assert_task_count(&self, expected: usize) {
+        let output = self
+            .command()
+            .env("ORBIT_OPERATOR", "1")
+            .args(["task", "list", "--workspace", WORKSPACE, "--json"])
+            .output()
+            .expect("observe private tasks through Orbit");
+        let tasks = json_output(output, "private task list");
+        assert_eq!(
+            tasks.as_array().expect("task records").len(),
+            expected,
+            "{tasks}"
+        );
+    }
+}
+
+impl Deref for Fixture {
+    type Target = Installed;
+
+    fn deref(&self) -> &Installed {
+        &self.installed
+    }
+}
 
 #[test]
 #[ignore = "requires ORBIT_RESEARCH_TEST_ORBIT_BIN and its native plugin sandbox"]
@@ -187,7 +312,9 @@ fn read_requests() -> Vec<(&'static str, Value)> {
         ("check", json!({})),
         (
             "plan",
-            json!({"shape":"investigation", "research_id":"R001", "objective":"Reproduce the baseline"}),
+            json!({
+                "shape":"investigation", "research_id":"R001", "objective":"Reproduce the baseline"
+            }),
         ),
         ("open-questions", json!({})),
         ("awaiting-acceptance", json!({})),
@@ -266,127 +393,4 @@ fn journal_bytes(path: &Path) -> BTreeMap<String, Vec<u8>> {
             ))
         })
         .collect()
-}
-
-/// The shared installed-plugin fixture plus the one reserved research record
-/// this test's scenarios start from.
-struct Fixture {
-    installed: Installed,
-}
-
-impl Deref for Fixture {
-    type Target = Installed;
-
-    fn deref(&self) -> &Installed {
-        &self.installed
-    }
-}
-
-impl Fixture {
-    fn new() -> Self {
-        let fixture = Self {
-            installed: Installed::new(WORKSPACE),
-        };
-        let output = fixture
-            .research_command()
-            .args(["research", "create", "--corpus"])
-            .arg(&fixture.repository)
-            .args([
-                "--kind",
-                "R",
-                "--status",
-                "planned",
-                "--title",
-                "Study",
-                "--body",
-                "Question under study",
-                "--request-key",
-                "reserve",
-                "--json",
-            ])
-            .output()
-            .expect("reserve a research record");
-        assert!(output.status.success(), "{output:?}");
-        fixture
-    }
-
-    fn assert_scientific_corpus_unchanged(&self, revision: &str) {
-        assert_eq!(self.git_text(&["rev-parse", "HEAD"]), revision);
-        assert_eq!(
-            self.git_text(&["status", "--porcelain", "--untracked-files=all"]),
-            "",
-            "operational linking keeps the scientific corpus clean"
-        );
-    }
-
-    fn restore_unprepared_legacy_journal(&self) {
-        let legacy = self.repository.join(".git/orbit-research-operations");
-        let prepared = self.repository.join("_data/orbit-research-operations");
-        assert!(
-            legacy.is_file(),
-            "fresh initialization leaves an old-client marker"
-        );
-        assert!(
-            prepared.is_dir(),
-            "fresh initialization prepares operations"
-        );
-        // Only this disposable corpus is reversed, before any task links exist.
-        fs::remove_file(&legacy).expect("remove the private fresh marker");
-        fs::remove_file(prepared.join(".layout")).expect("remove the private fresh ledger");
-        fs::rename(prepared, legacy).expect("model the previous journal layout");
-    }
-
-    fn prepare_operations(&self) {
-        let output = self
-            .research_command()
-            .args(["workspace", "prepare-operations"])
-            .arg(&self.repository)
-            .arg("--json")
-            .output()
-            .expect("prepare the private existing corpus");
-        assert!(output.status.success(), "{output:?}");
-    }
-
-    /// Commit R001 the way a finished run leaves it: done, with the run's
-    /// task and run recorded in its frontmatter.
-    fn deliver_r001(&self, task: &str) {
-        let path = self.repository.join("research/R001-study/README.md");
-        let text = fs::read_to_string(&path).expect("reserved R001");
-        let (front, body) = text
-            .strip_prefix("---\n")
-            .and_then(|rest| rest.split_once("\n---\n"))
-            .expect("R001 frontmatter");
-        let front = front.replace("status: planned", "status: done");
-        fs::write(
-            &path,
-            format!("---\n{front}\norbit:\n  task: {task}\n  run: jrun-fixture\n---\n{body}"),
-        )
-        .expect("deliver R001");
-        for args in [
-            vec!["add", "--", "research"],
-            vec!["commit", "-m", "Deliver R001 as a finished run would"],
-        ] {
-            let output = self
-                .command_for(Path::new("git"))
-                .args(&args)
-                .output()
-                .expect("commit the delivered fixture result");
-            assert!(output.status.success(), "{args:?}: {output:?}");
-        }
-    }
-
-    fn assert_task_count(&self, expected: usize) {
-        let output = self
-            .command()
-            .env("ORBIT_OPERATOR", "1")
-            .args(["task", "list", "--workspace", WORKSPACE, "--json"])
-            .output()
-            .expect("observe private tasks through Orbit");
-        let tasks = json_output(output, "private task list");
-        assert_eq!(
-            tasks.as_array().expect("task records").len(),
-            expected,
-            "{tasks}"
-        );
-    }
 }

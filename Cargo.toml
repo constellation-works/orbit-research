@@ -29,7 +29,16 @@ tempfile = "3.27"
 thiserror = "2.0"
 gix = { version = "0.88", default-features = false, features = ["sha1", "revision"] }
 
+[workspace.lints.rust]
+missing_docs = "warn"
+
 [workspace.lints.clippy]
 dbg_macro = "deny"
 print_stdout = "warn"
 unwrap_used = "warn"
+# STD-12 R14, R15, R20 and R23; clippy.toml configures the first and the last two.
+min_ident_chars = "warn"
+wildcard_imports = "warn"
+enum_glob_use = "warn"
+arbitrary_source_item_ordering = "warn"
+inconsistent_struct_constructor = "warn"

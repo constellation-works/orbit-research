@@ -17,7 +17,8 @@ A local research workbench for canonical Observatory Markdown records, with a CL
 ## Gates
 
 - Validate every change with `make test`.
-- Lint all CLI targets with `make clippy` (`--no-deps`, warnings denied); it is not a workspace-wide Clippy gate. Find the lint policy in `[workspace.lints]` in [`Cargo.toml`](Cargo.toml).
+- Lint every crate and target with `make clippy` (warnings denied); only the CLI crate also denies `unwrap`. Find the lint policy in `[workspace.lints]` in [`Cargo.toml`](Cargo.toml) and in [`clippy.toml`](clippy.toml).
+- Check names, layout and the vendored standards with `make check-source-style`; `make test` runs it too.
 - Run `./scripts/check-agent-context.sh --self-test` alongside `sh docs/standards/check.sh` when changing instruction files, CI gates, or standards configuration.
 - Report commands and outcomes at handoff — passed, failed, not run — never "tested".
 
@@ -52,6 +53,7 @@ This repository adopts these standards from the `constellation` canon, vendored 
 - `STD-06@8` — [STD-06.md](docs/standards/STD-06-design-docs-and-feature-tracking/STD-06.md): Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated…
 - `STD-09@9` — [STD-09.md](docs/standards/STD-09-project-docs/STD-09.md): Project docs — a shared structure for the README and common repository documentation
 - `STD-11@7` — [STD-11.md](docs/standards/STD-11-agent-context/STD-11.md): Agent context — skills, instruction files, and any context an agent rereads
+- `STD-12@13` — [STD-12.md](docs/standards/STD-12-source-style/STD-12.md): Language and source style — names, layout and idiom, as a common core with one subgroup per language
 
 Follow them; they are normative. To deviate from a rule, record a decision in this repository's design docs citing `STD-nn@<version> §Rn` and list it under `[[adopt.deviation]]` in `canon.toml`; never edit `docs/standards/` (`sh docs/standards/check.sh` enforces this).
 Reviewers check every change against the adopted standards and report violations as `STD-nn §Rn` with file:line evidence.

@@ -1,33 +1,38 @@
 //! One registry binds wire names, request schemas, descriptions and handlers.
-use super::{api, request::*};
-use crate::{Application, Error, Result};
-use schemars::JsonSchema;
-use serde::{Serialize, de::DeserializeOwned};
-use serde_json::Value;
-use std::{str::FromStr, sync::OnceLock};
 
-#[derive(Serialize)]
-pub struct ToolDefinition {
-    pub name: &'static str,
-    pub description: &'static str,
-    #[serde(rename = "inputSchema")]
-    pub input_schema: schemars::schema::RootSchema,
-}
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::str::FromStr;
+use std::sync::OnceLock;
+
+use super::api;
+use super::request::{Assess, Capture, Create, Empty, Plan, Revise, ReviseQuestion, Show};
+use crate::{Application, Error, Result};
 
 // Keep the registry declarative: adding an operation binds its request type and
 // handler here, so discovery cannot drift from dispatch or wire-name parsing.
 macro_rules! operations {
-    ($($variant:ident => ($name:literal, $request:ty, $handler:ident, $description:literal)),+ $(,)?) => {
+    ($(
+        $variant:ident => ($name:literal, $request:ty, $handler:ident, $description:literal)
+    ),+ $(,)?) => {
+        /// One operation the application offers to every transport.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum Operation { $($variant),+ }
+        pub enum Operation {
+            $(#[doc = $description] $variant),+
+        }
 
         impl Operation {
+            /// Every operation, in the order they are listed.
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
+            /// The name the operation is called by.
             pub const fn as_str(self) -> &'static str {
                 match self { $(Self::$variant => $name),+ }
             }
 
+            /// The descriptor a client discovers the operation by.
             pub fn definition(self) -> ToolDefinition {
                 match self {
                     $(Self::$variant => ToolDefinition {
@@ -43,7 +48,9 @@ macro_rules! operations {
                     $(Self::$variant => {
                         // Compile once per operation. Parse before schema validation
                         // to preserve useful Serde unknown-field/type diagnostics.
-                        static VALIDATOR: OnceLock<std::result::Result<jsonschema::JSONSchema, String>> = OnceLock::new();
+                        static VALIDATOR: OnceLock<
+                            std::result::Result<jsonschema::JSONSchema, String>,
+                        > = OnceLock::new();
                         let request = decode::<$request>(input, &VALIDATOR)?;
                         api::$handler(app, request)
                     }),+
@@ -62,6 +69,18 @@ macro_rules! operations {
             }
         }
     };
+}
+
+/// What a client needs to call one operation.
+#[derive(Serialize)]
+pub struct ToolDefinition {
+    /// The name the operation is called by.
+    pub name: &'static str,
+    /// What the operation does, in words for the caller.
+    pub description: &'static str,
+    /// The JSON schema of its input.
+    #[serde(rename = "inputSchema")]
+    pub input_schema: schemars::schema::RootSchema,
 }
 
 operations! {
@@ -199,7 +218,8 @@ fn variant_messages<T: JsonSchema>(input: &Value) -> Option<Vec<String>> {
 /// One input-schema failure in plain words, naming the argument. Raw validator
 /// text quotes patterns and instance dumps, which tell a caller nothing to fix.
 fn input_message(error: &jsonschema::ValidationError<'_>) -> String {
-    use jsonschema::{error::ValidationErrorKind as Kind, paths::PathChunk};
+    use jsonschema::error::ValidationErrorKind as Kind;
+    use jsonschema::paths::PathChunk;
     let mut field = String::new();
     for chunk in &error.instance_path {
         match chunk {

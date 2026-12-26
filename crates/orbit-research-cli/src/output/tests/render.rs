@@ -1,4 +1,6 @@
-use super::super::{OutputMode, OutputSink, render};
+use serde_json::Value;
+
+use crate::output::{OutputMode, OutputSink, render};
 
 fn render_with_terminal(
     out: &mut impl std::io::Write,
@@ -13,7 +15,6 @@ fn render_with_terminal(
         &OutputSink::resolve(mode, tty, 0, false),
     )
 }
-use serde_json::Value;
 
 #[test]
 fn json_and_ndjson_are_machine_stable() {
@@ -169,8 +170,14 @@ fn show_prints_metadata_first_with_numbered_assessments_and_the_body_last() {
             "derived_from": ["Q001"], "created": "2026-09-01", "updated": "2026-09-02",
             "revision": 2,
             "assessments": [
-                {"date": "2026-09-01", "research": "R001", "revision": 1, "verdict": "supports", "strength": "strong"},
-                {"date": "2026-09-05", "research": "R002", "revision": 2, "verdict": "refutes", "strength": "anecdote", "note": "failed controls"}
+                {
+                    "date": "2026-09-01", "research": "R001", "revision": 1,
+                    "verdict": "supports", "strength": "strong"
+                },
+                {
+                    "date": "2026-09-05", "research": "R002", "revision": 2,
+                    "verdict": "refutes", "strength": "anecdote", "note": "failed controls"
+                }
             ]
         }
     });

@@ -1,20 +1,29 @@
 //! Explicit, atomic transition from Git metadata to ignored shared state.
-use crate::{Error, Result, corpus::Corpus, git::read};
+
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
-    path::{Component, Path, PathBuf},
-    time::{Duration, Instant},
-};
+use std::fs;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crate::corpus::Corpus;
+use crate::git::read;
+use crate::{Error, Result};
 
 pub(crate) const STATE_PATH: &str = "_data/orbit-research-operations";
+
 const LEGACY_NAME: &str = "orbit-research-operations";
+
 const LEDGER_NAME: &str = ".layout";
+
 const MARKER: &[u8] =
     b"{\"layout_version\":1,\"state_path\":\"_data/orbit-research-operations\"}\n";
+
+/// Name of the scratch directory the plugin's `accept` stages artifacts in.
+const SCRATCH_DIR: &str = ".orbit-research-tmp";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +39,23 @@ pub(crate) struct Location {
     primary: PathBuf,
     legacy: PathBuf,
     state: PathBuf,
+}
+
+struct OwnedMarker {
+    path: PathBuf,
+    file: File,
+    armed: bool,
+}
+
+impl Drop for OwnedMarker {
+    fn drop(&mut self) {
+        if self.armed && same_file(&self.file, &self.path).unwrap_or(false) {
+            let _ = fs::remove_file(&self.path);
+            if let Some(parent) = self.path.parent() {
+                let _ = sync_directory(parent);
+            }
+        }
+    }
 }
 
 fn paths(corpus: &Corpus) -> Result<Location> {
@@ -141,9 +167,6 @@ pub(crate) fn require_prepared(corpus: &Corpus) -> Result<()> {
         location.primary.display()
     )))
 }
-
-/// Name of the scratch directory the plugin's `accept` stages artifacts in.
-const SCRATCH_DIR: &str = ".orbit-research-tmp";
 
 pub(crate) fn prepare(path: &Path) -> Result<Value> {
     let mut receipt = prepare_with_exchange(path, exchange)?;
@@ -258,7 +281,9 @@ pub(crate) fn prepare_with_exchange(
     }
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
         return Err(Error::Refused(
-            "Atomic request-storage preparation is supported on Linux and macOS; the existing legacy log is preserved".into(),
+            "Atomic request-storage preparation is supported on Linux and macOS; the existing \
+                legacy log is preserved"
+                .into(),
         ));
     }
     if !corpus.is_ignored(&format!("{STATE_PATH}/probe.json"))? {
@@ -267,7 +292,11 @@ pub(crate) fn prepare_with_exchange(
         )));
     }
     if corpus.has_indexed_paths(STATE_PATH)? {
-        return Err(Error::Refused("Request-storage target is tracked in the Git index; preserve and untrack those paths before preparing operations".into()));
+        return Err(Error::Refused(
+            "Request-storage target is tracked in the Git index; preserve \
+            and untrack those paths before preparing operations"
+                .into(),
+        ));
     }
     for name in ["lock", LEDGER_NAME] {
         if !corpus.is_ignored(&format!("{STATE_PATH}/{name}"))? {
@@ -318,7 +347,11 @@ pub(crate) fn prepare_with_exchange(
                 .ok_or_else(|| Error::Internal("Missing state ancestor".into()))?;
         }
         if fs::metadata(&initial.common)?.dev() != fs::metadata(ancestor)?.dev() {
-            return Err(Error::Refused("Cannot atomically prepare request storage across filesystems; the original log is preserved".into()));
+            return Err(Error::Refused(
+                "Cannot atomically prepare request storage across \
+                filesystems; the original log is preserved"
+                    .into(),
+            ));
         }
     }
     create_directory(&initial.legacy)?;
@@ -342,7 +375,11 @@ pub(crate) fn prepare_with_exchange(
     check_ignored_entries(&corpus, &current.legacy)?;
     check_destination(&current.state)?;
     if corpus.has_indexed_paths(STATE_PATH)? {
-        return Err(Error::Refused("Request-storage target became tracked in the Git index; preserve it for reconciliation".into()));
+        return Err(Error::Refused(
+            "Request-storage target became tracked in the Git index; \
+            preserve it for reconciliation"
+                .into(),
+        ));
     }
     if !same_file(&lock, &current.legacy.join("lock"))? {
         return Err(Error::Refused(
@@ -580,28 +617,15 @@ fn locked(path: &Path) -> Result<File> {
             Ok(()) => return Ok(lock),
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= deadline {
-                    return Err(Error::Refused("Request storage is busy; retry preparation after active link operations finish".into()));
+                    return Err(Error::Refused(
+                        "Request storage is busy; retry preparation after \
+                        active link operations finish"
+                            .into(),
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(error) => return Err(error.into()),
-        }
-    }
-}
-
-struct OwnedMarker {
-    path: PathBuf,
-    file: File,
-    armed: bool,
-}
-
-impl Drop for OwnedMarker {
-    fn drop(&mut self) {
-        if self.armed && same_file(&self.file, &self.path).unwrap_or(false) {
-            let _ = fs::remove_file(&self.path);
-            if let Some(parent) = self.path.parent() {
-                let _ = sync_directory(parent);
-            }
         }
     }
 }
@@ -658,7 +682,8 @@ fn sync_directory(path: &Path) -> Result<()> {
 pub(crate) fn exchange(legacy: &Path, state: &Path) -> Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
         let source = CString::new(legacy.as_os_str().as_bytes())
             .map_err(|_| Error::Invalid("NUL in request-storage path".into()))?;
         let target = CString::new(state.as_os_str().as_bytes())

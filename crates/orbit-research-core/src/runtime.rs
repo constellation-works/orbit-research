@@ -1,44 +1,50 @@
 //! Process-scoped state shared by all application transports.
-use crate::{Reservation, Result, Snapshot, application::acceptance::AcceptanceLookup};
-use orbit_research_store::{
-    corpus::Corpus,
-    delivery::{DeliveryReport, Expected},
-};
+
+use orbit_research_store::corpus::Corpus;
+use orbit_research_store::delivery::{DeliveryReport, Expected};
 use std::path::Path;
 
+use crate::application::acceptance::AcceptanceLookup;
+use crate::{Reservation, Result, Snapshot};
+
+/// One corpus and the acceptance lookup its operations use.
 pub struct Application {
     pub(crate) corpus: Research,
     pub(crate) acceptance: Box<dyn AcceptanceLookup>,
 }
 
 impl Application {
-    /// The sandboxed plugin must use state prepared outside Git metadata.
-    pub fn require_prepared_operations(&self) -> Result<()> {
-        self.corpus.store.require_prepared_operations()
-    }
-
     /// Replace the acceptance lookup `assess` consults.
     pub fn with_acceptance(mut self, lookup: impl AcceptanceLookup + 'static) -> Self {
         self.acceptance = Box::new(lookup);
         self
     }
+
+    /// The sandboxed plugin must use state prepared outside Git metadata.
+    pub fn require_prepared_operations(&self) -> Result<()> {
+        self.corpus.store.require_prepared_operations()
+    }
 }
 
+/// The research corpus as the application reads and writes it.
 pub struct Research {
     pub(crate) store: Corpus,
 }
 
 impl Research {
+    /// Open the corpus at `root`.
     pub fn open(root: &Path) -> Result<Self> {
         Ok(Self {
             store: Corpus::open(root)?,
         })
     }
 
+    /// The checkout directory of the corpus.
     pub fn root(&self) -> &Path {
         self.store.root()
     }
 
+    /// Every record in the working tree, uncommitted edits included.
     pub fn snapshot(&self) -> Result<Snapshot> {
         self.store.snapshot()
     }
@@ -55,6 +61,8 @@ impl Research {
         self.store.validate_delivery(expected)
     }
 
+    /// Create a record under the next free id of `kind` and commit it. Repeating the
+    /// request under the same `key` returns the first receipt.
     pub fn reserve(
         &self,
         key: &str,
@@ -67,6 +75,7 @@ impl Research {
         self.store.reserve(key, kind, title, body, tags, parents)
     }
 
+    /// Change a question whose current Git blob is still `blob`, and commit it.
     pub fn revise_question(
         &self,
         id: &str,

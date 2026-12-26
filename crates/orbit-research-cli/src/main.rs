@@ -1,25 +1,55 @@
+//! The `orbit-research` command: parse the arguments, run one operation of the
+//! application and render its result. `mcp` and `orbit-tool` speak their protocols.
+
 #![allow(clippy::print_stderr, clippy::print_stdout)]
-
-use std::io::{self, Write};
-use std::process::ExitCode;
-
-use clap::CommandFactory;
-use serde_json::Value;
-
-use crate::command::application::compose;
-use crate::output::{Invalid, OutputSink};
-use crate::parse::{Cli, Command, WorkspaceOperation};
 
 mod acceptance;
 mod acceptance_cache;
 mod command;
 mod mcp;
 mod output;
-mod panels;
+mod panel;
 mod parse;
 mod plugin;
 #[cfg(test)]
 mod tests;
+
+use clap::CommandFactory;
+use serde_json::Value;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+use crate::command::application::compose;
+use crate::output::{Invalid, OutputSink};
+use crate::parse::{Cli, Command, WorkspaceOperation};
+
+// Transport errors can originate from stdin or stdout. Observe the output sink
+// so only a closed stdout pipe receives the successful pipeline exit code.
+struct ProtocolWriter<W> {
+    writer: W,
+    broken_pipe: bool,
+}
+
+impl<W> ProtocolWriter<W> {
+    fn observe<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        self.broken_pipe |= result
+            .as_ref()
+            .is_err_and(|error| error.kind() == io::ErrorKind::BrokenPipe);
+        result
+    }
+}
+
+impl<W: Write> Write for ProtocolWriter<W> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let result = self.writer.write(buffer);
+        self.observe(result)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let result = self.writer.flush();
+        self.observe(result)
+    }
+}
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
@@ -51,34 +81,6 @@ fn finish_output(result: io::Result<()>) -> ExitCode {
             let _ = writeln!(io::stderr().lock(), "error: {error}");
             ExitCode::FAILURE
         }
-    }
-}
-
-// Transport errors can originate from stdin or stdout. Observe the output sink
-// so only a closed stdout pipe receives the successful pipeline exit code.
-struct ProtocolWriter<W> {
-    writer: W,
-    broken_pipe: bool,
-}
-
-impl<W> ProtocolWriter<W> {
-    fn observe<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
-        self.broken_pipe |= result
-            .as_ref()
-            .is_err_and(|error| error.kind() == io::ErrorKind::BrokenPipe);
-        result
-    }
-}
-
-impl<W: Write> Write for ProtocolWriter<W> {
-    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let result = self.writer.write(buffer);
-        self.observe(result)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        let result = self.writer.flush();
-        self.observe(result)
     }
 }
 

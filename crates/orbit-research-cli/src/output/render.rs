@@ -1,10 +1,12 @@
 //! Shared projections of application values; commands never choose presentation.
-use super::detail::{self, detail, safe_text};
-use super::sink::{Mode, OutputSink};
-use super::table::render_records;
+
 use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::path::Path;
+
+use super::detail::{self, detail, safe_text};
+use super::sink::{Mode, OutputSink};
+use super::table::render_records;
 
 pub(crate) struct Invalid {
     pub(crate) message: String,
@@ -12,24 +14,6 @@ pub(crate) struct Invalid {
     /// objects for a corpus that fails validation). The text form already lists
     /// them in `message`, so it does not repeat them.
     pub(crate) problems: Option<Vec<Value>>,
-}
-
-impl From<&orbit_research_core::Error> for Invalid {
-    fn from(error: &orbit_research_core::Error) -> Self {
-        let problems = match error {
-            orbit_research_core::Error::Corpus(issues) => Some(
-                issues
-                    .iter()
-                    .map(|issue| json!(issue))
-                    .collect::<Vec<Value>>(),
-            ),
-            _ => None,
-        };
-        Self {
-            message: error.to_string(),
-            problems,
-        }
-    }
 }
 
 impl Invalid {
@@ -56,17 +40,21 @@ impl Invalid {
     }
 }
 
-/// A path as one shell word: bare when it is plain, single-quoted otherwise.
-fn shell_word(path: &Path) -> String {
-    let text = path.display().to_string();
-    let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-./~:+=@%,".contains(c));
-    if plain {
-        text
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
+impl From<&orbit_research_core::Error> for Invalid {
+    fn from(error: &orbit_research_core::Error) -> Self {
+        let problems = match error {
+            orbit_research_core::Error::Corpus(issues) => Some(
+                issues
+                    .iter()
+                    .map(|issue| json!(issue))
+                    .collect::<Vec<Value>>(),
+            ),
+            _ => None,
+        };
+        Self {
+            message: error.to_string(),
+            problems,
+        }
     }
 }
 
@@ -76,6 +64,20 @@ impl From<String> for Invalid {
             message,
             problems: None,
         }
+    }
+}
+
+/// A path as one shell word: bare when it is plain, single-quoted otherwise.
+fn shell_word(path: &Path) -> String {
+    let text = path.display().to_string();
+    let plain = !text.is_empty()
+        && text.chars().all(|character| {
+            character.is_ascii_alphanumeric() || "_-./~:+=@%,".contains(character)
+        });
+    if plain {
+        text
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
     }
 }
 

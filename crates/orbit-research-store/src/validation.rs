@@ -4,18 +4,19 @@
 //! person: the file, the field, the offending value and what would be accepted.
 //! Raw schema-validator output (instance dumps, regexes, `oneOf` talk) never
 //! reaches a caller.
-use crate::{Error, Result};
-use jsonschema::{
-    ValidationError,
-    error::{TypeKind, ValidationErrorKind},
-    paths::PathChunk,
-    primitive_type::PrimitiveType,
-};
+
+use jsonschema::ValidationError;
+use jsonschema::error::{TypeKind, ValidationErrorKind};
+use jsonschema::paths::PathChunk;
+use jsonschema::primitive_type::PrimitiveType;
 use orbit_research_common::{CorpusIssue, Record};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::{Error, Result};
+
 const DATE_PATTERN: &str = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$";
+
 /// Longest value echoed back inside a message.
 const VALUE_WIDTH: usize = 60;
 
@@ -28,16 +29,6 @@ pub(crate) struct Contract {
     kinds: BTreeMap<String, jsonschema::JSONSchema>,
     /// `data/manifest.json`, when the contract defines it.
     manifest: Option<jsonschema::JSONSchema>,
-}
-
-fn compile_schema(schema: &Value) -> Result<jsonschema::JSONSchema> {
-    // Draft 2020-12 treats `format` as an annotation unless asked, which would
-    // let `2026-02-30` through the `date` format; the pattern alone checks shape.
-    jsonschema::JSONSchema::options()
-        .with_draft(jsonschema::Draft::Draft202012)
-        .should_validate_formats(true)
-        .compile(schema)
-        .map_err(|e| Error::Invalid(format!("Invalid owner schema: {e}")))
 }
 
 impl Contract {
@@ -295,6 +286,16 @@ impl Contract {
     }
 }
 
+fn compile_schema(schema: &Value) -> Result<jsonschema::JSONSchema> {
+    // Draft 2020-12 treats `format` as an annotation unless asked, which would
+    // let `2026-02-30` through the `date` format; the pattern alone checks shape.
+    jsonschema::JSONSchema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .should_validate_formats(true)
+        .compile(schema)
+        .map_err(|error| Error::Invalid(format!("Invalid owner schema: {error}")))
+}
+
 /// `tags[0]`, `assessments[1].verdict`; `None` for the whole frontmatter.
 fn field_path(error: &ValidationError<'_>) -> Option<String> {
     let mut path = String::new();
@@ -492,8 +493,10 @@ fn check_numbering(
 ) {
     let mut numbers: BTreeMap<&str, Vec<(u32, Option<&Record>)>> = BTreeMap::new();
     for id in unreadable {
-        if let (Some(kind), Some(number)) = (id.get(..1), id.get(1..).and_then(|n| n.parse().ok()))
-        {
+        if let (Some(kind), Some(number)) = (
+            id.get(..1),
+            id.get(1..).and_then(|number| number.parse().ok()),
+        ) {
             numbers.entry(kind).or_default().push((number, None));
         }
     }

@@ -1,19 +1,22 @@
-use crate::{Error, corpus::Corpus, request_log::prepare_workspace_operations};
 use fs2::FileExt;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
 use std::os::unix::fs::{MetadataExt, symlink};
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-    sync::mpsc,
-    time::Duration,
-};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc;
+use std::time::Duration;
 use tempfile::TempDir;
 
+use crate::Error;
+use crate::corpus::Corpus;
+use crate::request_log::prepare_workspace_operations;
+
 const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
 const BYTES: &[u8] = b"{ \"task_id\": null, \"note\": \"preserve uncertain outcome\" }\n";
+
 const STATE: &str = "_data/orbit-research-operations";
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -361,7 +364,12 @@ fn unsafe_conflicting_and_tracked_targets_refuse_without_changes() {
                 .expect("unknown path");
             }
             "unknown_field" => {
-                fs::write(&state, b"{\"layout_version\":1,\"state_path\":\"_data/orbit-research-operations\",\"extra\":true}").expect("unknown field");
+                fs::write(
+                    &state,
+                    b"{\"layout_version\":1,\"state_path\":\"\
+                    _data/orbit-research-operations\",\"extra\":true}",
+                )
+                .expect("unknown field");
             }
             "foreign_entry" => {
                 fs::write(old.join("foreign.json"), "{}").expect("foreign entry");
@@ -420,7 +428,9 @@ fn unsafe_conflicting_and_tracked_targets_refuse_without_changes() {
 
 #[test]
 fn nonordinary_markers_and_locks_refuse_without_blocking() {
-    use std::{ffi::CString, os::unix::ffi::OsStrExt, time::Instant};
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::time::Instant;
     for role in ["legacy", "ledger", "lock", "entry"] {
         let temp = fixture();
         let root = temp.path();

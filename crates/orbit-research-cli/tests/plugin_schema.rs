@@ -4,6 +4,7 @@
 //! entry, rather than a handwritten JSON schema". A schema file that drifts
 //! from `Operation::definition()` would let the plugin manifest silently
 //! diverge from what Core actually accepts.
+
 use orbit_research_core::application::Operation;
 use serde_json::Value;
 use std::fs;
@@ -92,7 +93,7 @@ fn version_schema_matches_the_shared_empty_input_shape() {
 /// The four panel tools take no input, like `version`: each pins to the same
 /// empty-object shape the registry derives from `Empty`, never a hand-written
 /// schema. Their verbs are not registry operations because each needs a view
-/// shaped for the dashboard renderer (see `src/panels.rs`).
+/// shaped for the dashboard renderer (see `src/panel.rs`).
 #[test]
 fn panel_tools_schema_matches_the_shared_empty_input_shape() {
     let empty = registry_schema(Operation::List);

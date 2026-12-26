@@ -1,19 +1,20 @@
-use super::worktree::{Run, blob, result, run};
-use super::writer::git;
-use crate::{
-    corpus::Corpus,
-    delivery::{Expected, Reason},
-};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
+
+use super::worktree::{Run, blob, result, run};
+use super::writer::git;
+use crate::corpus::Corpus;
+use crate::delivery::{Expected, Reason};
 
 const EXPECTED: Expected<'static> = Expected {
     research_id: None,
     task: "task-1",
     run: "run-1",
 };
+
 const README: &str = "research/R001-first-study/README.md";
+
 const DATA: &str = "research/R001-first-study/data";
 
 /// A run worktree whose reserved R001 was written by the worktree-mode writer
@@ -115,7 +116,11 @@ fn the_unwritten_stub_fails_on_every_placeholder() {
             ..EXPECTED
         })
         .unwrap();
-    let reasons: Vec<Reason> = report.findings.iter().map(|f| f.reason).collect();
+    let reasons: Vec<Reason> = report
+        .findings
+        .iter()
+        .map(|finding| finding.reason)
+        .collect();
     assert_eq!(
         reasons,
         [
@@ -238,7 +243,11 @@ fn section_problems_are_reported_beside_an_invalid_record() {
         .unwrap()
         .validate_delivery(&EXPECTED)
         .unwrap();
-    let reasons: Vec<Reason> = report.findings.iter().map(|f| f.reason).collect();
+    let reasons: Vec<Reason> = report
+        .findings
+        .iter()
+        .map(|finding| finding.reason)
+        .collect();
     assert_eq!(reasons, [Reason::RecordInvalid, Reason::SectionMissing]);
     let message = &report.findings[0].message;
     assert!(

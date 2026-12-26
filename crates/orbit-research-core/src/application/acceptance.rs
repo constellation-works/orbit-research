@@ -6,21 +6,25 @@
 //! caller wires a real one with `with_acceptance`, so `assess` refuses; the
 //! CLI wires one that reads the artifact through Orbit. Core never spawns a
 //! process: the lookup is the seam, and Core owns what the evidence must say.
-use crate::{Result, Snapshot};
+
 use orbit_research_common::AcceptanceFailure;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+use crate::{Result, Snapshot};
 
 /// Evidence that a delivered research result was validated and accepted.
 /// Mirrors `research-acceptance.json`, the task artifact the plugin's
 /// `accept` tool persists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acceptance {
+    /// The research record that was accepted.
     pub research_id: String,
     /// Published commit the result was validated at.
     pub commit: String,
     /// Git blob of the accepted research README at that commit.
     pub blob: String,
+    /// The Orbit run that delivered the result.
     pub run_id: String,
     /// sha256 of each locally-verified manifest input, by name.
     #[serde(default)]
@@ -64,6 +68,7 @@ impl Acceptance {
     }
 }
 
+/// Where `assess` finds the stored acceptance of a research result.
 pub trait AcceptanceLookup {
     /// The acceptance stored on `task` for `research_id`, if any. `task` is
     /// the record's own `orbit.task`. An implementation reports an unreachable
