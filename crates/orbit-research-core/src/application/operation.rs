@@ -8,7 +8,9 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use super::api;
-use super::request::{Assess, Capture, Create, Empty, Plan, Revise, ReviseQuestion, Show};
+use super::request::{
+    Assess, Capture, Create, Empty, List, Plan, Revise, ReviseQuestion, Show, WorkLinks,
+};
 use crate::{Application, Error, Result};
 
 // Keep the registry declarative: adding an operation binds its request type and
@@ -86,15 +88,15 @@ pub struct ToolDefinition {
 operations! {
     WorkLinks => (
         "research.work_links",
-        Empty,
+        WorkLinks,
         work_links,
-        "List local request correlations pointing to authoritative Orbit tasks. Cached pointers are not fresh run status."
+        "List local request correlations pointing to authoritative Orbit tasks, newest first and a page at a time: pass `next` back as `after`. Cached pointers are not fresh run status."
     ),
     List => (
         "research.list",
-        Empty,
+        List,
         list,
-        "Read the validated canonical research corpus and tags."
+        "List the records of the validated canonical research corpus without their bodies, newest first and a page at a time: pass `next` back as `after`. Filter by kind, status or tag; read one record in full with show."
     ),
     Show => (
         "research.show",

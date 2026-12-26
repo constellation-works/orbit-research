@@ -50,7 +50,11 @@ spec:
 
   tools:
     - name: list
-      description: Read the validated canonical research corpus and tags.
+      description: >-
+        List the records of the validated canonical research corpus without
+        their bodies, newest first and a page at a time: pass `next` back as
+        `after`. Filter by kind, status or tag; read one record in full with
+        show.
       execution_kind: read_only
       mcp_scope: workspace
       input_schema: { $ref: schemas/list.request.json }

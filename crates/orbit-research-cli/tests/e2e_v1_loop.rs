@@ -573,7 +573,10 @@ fn v1_research_loop_on_a_disposable_corpus() {
     );
     scenario.eq(
         "capture created no Orbit task",
-        (lab.tasks().len(), lab.research(&["work-links"])),
+        (
+            lab.tasks().len(),
+            lab.research(&["work-links"])["links"].clone(),
+        ),
         (0, json!([])),
     );
     scenario.eq(

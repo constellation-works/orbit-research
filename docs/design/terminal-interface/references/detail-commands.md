@@ -14,5 +14,5 @@ a table shortens a field. Only research lists currently have flexible columns.
 
 Replace Q001 with the displayed canonical Q/H/T/R identifier. Detail includes the
 canonical body and metadata as well as path and identities. `--format json` on
-list or show also preserves full values. Non-list detail and plain pipes are
+list or show also preserves full values, though a list entry has no body. Non-list detail and plain pipes are
 untruncated. Keep this table current whenever adding a list projection.

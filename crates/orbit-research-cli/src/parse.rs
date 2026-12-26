@@ -162,11 +162,23 @@ pub(crate) enum WorkspaceOperation {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ResearchOperation {
-    /// List research records and their canonical file paths.
+    /// List research records and their canonical file paths. Tables and plain
+    /// text hold every record; JSON and NDJSON hold one page, newest first.
     List {
         /// Path to the canonical research corpus.
         #[arg(long)]
         corpus: PathBuf,
+        /// Only records of this kind.
+        #[arg(long, value_parser=["Q","H","T","R"])]
+        kind: Option<String>,
+        /// Only records with this status, such as `open` or `done`.
+        #[arg(long)]
+        status: Option<String>,
+        /// Only records that carry this tag.
+        #[arg(long)]
+        tag: Option<String>,
+        #[command(flatten)]
+        page: PageArg,
     },
     /// Show one complete record, including its full title, path, and body.
     Show {
@@ -339,11 +351,17 @@ pub(crate) enum ResearchOperation {
         #[command(flatten)]
         mode: ModeArg,
     },
-    /// List local request correlations pointing to Orbit tasks (cached, not live status).
+    /// List local request correlations pointing to Orbit tasks (cached, not live
+    /// status). JSON and NDJSON hold one page, newest first.
     WorkLinks {
         /// Path to the canonical research corpus.
         #[arg(long)]
         corpus: PathBuf,
+        /// Only links of this research record, such as R001.
+        #[arg(long)]
+        research_id: Option<String>,
+        #[command(flatten)]
+        page: PageArg,
     },
     /// Draft an Orbit task (title, description, acceptance criteria,
     /// context_files) for a reserved research item. Read-only: creates
@@ -377,6 +395,16 @@ pub(crate) enum PlanShape {
     Investigation,
     Contribution,
     Synthesis,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct PageArg {
+    /// Go on after an earlier page: the `next` it ended with.
+    #[arg(long)]
+    pub(crate) after: Option<String>,
+    /// Most entries on the page, 1 to 200; 50 when omitted.
+    #[arg(long)]
+    pub(crate) limit: Option<usize>,
 }
 
 #[derive(Debug, Args)]

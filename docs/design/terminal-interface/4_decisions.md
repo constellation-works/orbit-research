@@ -2,12 +2,12 @@
 title: Terminal Interface — Decisions
 owner: codex
 created_date: 2026-09-20
-updated_date: 2026-09-20
+updated_date: 2026-12-26
 status: Draft
 feature: terminal-interface
 doc_role: decisions
 type: design
-summary: "Standing output tradeoffs and the compatibility exception for canonical snapshot JSON."
+summary: "Standing output tradeoffs, and why a JSON listing is a bounded page while a table is whole."
 tags: [terminal-interface, research-workbench]
 paths: ["crates/orbit-research-cli/src/**", "crates/orbit-research-cli/tests/**"]
 related_features: [research-workbench, user-interface]
@@ -40,6 +40,8 @@ terminal displays only a few fields.
 
 ## Preserve Snapshot JSON Instead of Forcing a List Array
 
+**Superseded by:** [A JSON Listing Is a Bounded Page](#a-json-listing-is-a-bounded-page)
+
 **Recorded:** 2026-09-20 · [DANI-10580] changes human defaults while retaining machine results.
 
 **Code anchors:** `crates/orbit-research-cli/src/output/render.rs::render`.
@@ -55,6 +57,31 @@ projects only its records. Help documents choosing JSON for snapshot metadata.
 consumers can opt into NDJSON. The alternative is a uniform array in both modes.
 Cost: the two machine modes have different information content; callers needing
 revision-level provenance must use JSON.
+
+## A JSON Listing Is a Bounded Page
+
+**Recorded:** 2026-12-26 · Bounds `research list` and `research work-links`.
+
+**Code anchors:** `crates/orbit-research-core/src/application/listing.rs::records`, `crates/orbit-research-core/src/application/api.rs::execute_whole`.
+
+**Context:** Agents read a listing as a tool result, and `STD-11@7 §R29` gives such a
+result a fixed upper size. The complete snapshot had none: a corpus of 40 records came to
+201 KB, 85 % of it bodies, and every new record added to it.
+
+**Decision:** JSON, NDJSON and MCP return a page, newest first: at most 200 entries (50
+unless asked) and about 64 KB, with `total` and a `next` cursor. An entry leaves out the
+body, the lineage and the assessments; `research show` has them. The corpus-wide tag list
+is gone, because each entry carries its own tags. A table or plain text for a person keeps
+every record in its stored order.
+
+**Principles:** CP-4 over CP-3: a table and a JSON listing now differ in length, because
+an agent pays for every line again and a person scrolls.
+
+**Consequences:** A reader of the old JSON has to follow `next` and call `show` for a
+body. The real alternative was to keep the snapshot as the default and add the limits as
+options, which leaves the default unbounded. Cost: every page reads and checks the whole
+corpus again, and a record changed between two pages moves to the front, so a walk already
+past that point does not see the change.
 
 ## Task References
 

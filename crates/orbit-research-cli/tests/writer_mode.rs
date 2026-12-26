@@ -144,7 +144,7 @@ fn captured_question_is_listed_by_a_fresh_process() {
         records[0]["metadata"]["title"],
         "Why do the controls drift overnight?"
     );
-    assert_eq!(listed["tags"], serde_json::json!(["inbox"]));
+    assert_eq!(records[0]["metadata"]["tags"], serde_json::json!(["inbox"]));
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn revise_question_and_work_links_are_cli_subcommands() {
     let temp = tempfile::tempdir().expect("tempdir");
     let corpus = corpus(&temp);
     assert_eq!(
-        json(&["research", "work-links", "--corpus", &corpus]),
+        json(&["research", "work-links", "--corpus", &corpus])["links"],
         serde_json::json!([])
     );
     json(&[

@@ -76,11 +76,12 @@ orbit-research --help
 orbit-research workspace init ./my-corpus      # new corpus: Git repo on branch main
 orbit-research research list --corpus ./my-corpus
 orbit-research research show --corpus ./my-corpus --id Q001
-orbit-research --format json research list --corpus ./my-corpus
+orbit-research --format json research list --corpus ./my-corpus --status open
 ```
 
 Output is a table on a terminal and TSV in a pipe. Use `--format json` or
-`ORBIT_RESEARCH_FORMAT=json` to get JSON. For an existing corpus, run
+`ORBIT_RESEARCH_FORMAT=json` to get JSON. A JSON list is one page of short entries,
+newest first: pass its `next` to `--after` for more, and use `research show` for a body. For an existing corpus, run
 `workspace prepare-operations <dir>` once before linking work. It is idempotent
 and never touches records or history. `research plan` takes `--shape investigation`,
 `contribution` or `synthesis`, and rejects flags that belong to another shape.

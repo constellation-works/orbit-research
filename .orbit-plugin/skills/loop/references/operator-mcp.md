@@ -34,3 +34,7 @@ Its tools are the `research` subcommands under the same names: `research.list`,
 `research.show`, `research.check`, `research.capture`, `research.create`,
 `research.revise`, `research.revise_question`, `research.assess`, `research.plan` and
 `research.work_links`. It has no `link`, `validate` or `accept`: those are plugin tools.
+
+`research.list` and `research.work_links` return one page, newest first: pass `next` back as
+`after`, or filter the list by `kind`, `status` or `tag`. A list entry has no body;
+`research.show` does.

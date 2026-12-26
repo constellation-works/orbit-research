@@ -18,7 +18,7 @@ fn render_with_terminal(
 
 #[test]
 fn json_and_ndjson_are_machine_stable() {
-    let value = serde_json::json!([{"id":"R001"},{"id":"R002"}]);
+    let value = serde_json::json!({"records": [{"id":"R001"},{"id":"R002"}], "next": null});
     let mut json = Vec::new();
     render_with_terminal(&mut json, &value, OutputMode::Json, false)
         .expect("fixture output should encode and decode");
@@ -211,10 +211,10 @@ fn plan_drafts_render_text_readably_with_numbered_lists() {
 
 #[test]
 fn lists_of_records_are_separated_and_empty_ones_say_so_on_stderr() {
-    let value = serde_json::json!([
+    let value = serde_json::json!({"links": [
         {"request_key": "a", "research_id": "R001", "task_id": null},
         {"request_key": "b", "research_id": "R002", "task_id": "ORB-2"}
-    ]);
+    ]});
     assert_eq!(
         human(&value),
         "request_key: a\nresearch_id: R001\ntask_id: -\n\nrequest_key: b\nresearch_id: R002\ntask_id: ORB-2\n"
@@ -223,7 +223,7 @@ fn lists_of_records_are_separated_and_empty_ones_say_so_on_stderr() {
     render(
         &mut out,
         &mut diagnostics,
-        &serde_json::json!([]),
+        &serde_json::json!({"links": []}),
         &OutputSink::resolve(OutputMode::Auto, false, 0, false),
     )
     .expect("render");
