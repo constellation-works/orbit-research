@@ -10,6 +10,7 @@
 //! happens once no forked child still holds a write descriptor. The writer's
 //! own descriptor is already closed, so no later fork can inherit it.
 #![allow(dead_code)]
+
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -18,6 +19,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const PROBE_ARGUMENT: &str = "--etxtbsy-probe";
+
 const ETXTBSY: i32 = 26;
 
 /// Write `script` (which must start with a `#!` line) as an executable at `path`.

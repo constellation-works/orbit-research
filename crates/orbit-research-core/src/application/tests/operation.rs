@@ -1,6 +1,7 @@
-use super::super::{Operation, api};
 use serde_json::json;
 use std::collections::HashSet;
+
+use crate::application::{Operation, api};
 
 fn schema(operation: Operation) -> jsonschema::JSONSchema {
     let value = serde_json::to_value(operation.definition().input_schema)

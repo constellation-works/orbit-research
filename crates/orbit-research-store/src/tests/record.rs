@@ -40,7 +40,8 @@ fn slugs_transliterate_and_fall_back_to_a_valid_name() {
 
 #[test]
 fn non_ascii_titles_are_capturable_and_declare_their_slug() {
-    use crate::{corpus::Corpus, tests::writer::fixture};
+    use crate::corpus::Corpus;
+    use crate::tests::writer::fixture;
     let temp = fixture();
     let corpus = Corpus::open(temp.path()).unwrap();
     for (key, title, path) in [

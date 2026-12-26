@@ -1,8 +1,10 @@
 //! Stage owned files, reconcile uncertain commits and unwind refused writes.
 
+use std::path::Path;
+use std::{fs, io};
+
 use super::{ReservationIntent, WriteFile, Writer, atomic_write};
 use crate::{Error, Result, git};
-use std::{fs, io, path::Path};
 
 impl Writer<'_> {
     pub(super) fn commit(&self, key: &str, intent: &ReservationIntent) -> Result<String> {
@@ -30,6 +32,77 @@ impl Writer<'_> {
             )?;
         }
         self.corpus.git(&["rev-parse", "HEAD"])
+    }
+
+    pub(super) fn recover_commit(
+        &self,
+        key: &str,
+        intent: &ReservationIntent,
+        head: &str,
+    ) -> Result<String> {
+        let commit = self
+            .find_request_commit(key, intent, head)?
+            .ok_or_else(|| {
+                Error::Invalid(
+                    "Corpus advanced during incomplete reservation; manual reconciliation required"
+                        .into(),
+                )
+            })?;
+        let changed = self.corpus.git_bytes(&[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            &intent.parent,
+            &commit,
+            "--",
+        ])?;
+        for path in changed
+            .split(|&byte| byte == 0)
+            .filter(|path| !path.is_empty())
+        {
+            if !intent.files.iter().any(|file| file.path.as_bytes() == path) {
+                return Err(Error::Invalid(
+                    "Recovered commit contains unrelated paths".into(),
+                ));
+            }
+        }
+        Ok(commit)
+    }
+
+    /// Locate the request by its trailer and first parent, even below HEAD.
+    pub(super) fn find_request_commit(
+        &self,
+        key: &str,
+        intent: &ReservationIntent,
+        head: &str,
+    ) -> Result<Option<String>> {
+        let matches = self.corpus.git(&[
+            "-c",
+            "trailer.separators=:",
+            "log",
+            "-z",
+            "--no-show-signature",
+            "--format=%H%x00%P%x00%(trailers:key=Orbit-Research-Request,valueonly)",
+            "--fixed-strings",
+            &format!("--grep=Orbit-Research-Request: {key}"),
+            &format!("{}..{head}", intent.parent),
+            "--",
+        ])?;
+        let mut fields = matches.split_terminator('\0');
+        while let Some(commit) = fields.next() {
+            let (Some(parents), Some(trailers)) = (fields.next(), fields.next()) else {
+                return Err(Error::Internal(
+                    "Could not read possible request commits".into(),
+                ));
+            };
+            if parents.split_whitespace().next() == Some(intent.parent.as_str())
+                && trailers.lines().any(|line| line == key)
+            {
+                return Ok(Some(commit.to_owned()));
+            }
+        }
+        Ok(None)
     }
 
     fn run_write_command(
@@ -163,77 +236,6 @@ impl Writer<'_> {
             )));
         }
         Ok(file)
-    }
-
-    pub(super) fn recover_commit(
-        &self,
-        key: &str,
-        intent: &ReservationIntent,
-        head: &str,
-    ) -> Result<String> {
-        let commit = self
-            .find_request_commit(key, intent, head)?
-            .ok_or_else(|| {
-                Error::Invalid(
-                    "Corpus advanced during incomplete reservation; manual reconciliation required"
-                        .into(),
-                )
-            })?;
-        let changed = self.corpus.git_bytes(&[
-            "diff",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            &intent.parent,
-            &commit,
-            "--",
-        ])?;
-        for path in changed
-            .split(|&byte| byte == 0)
-            .filter(|path| !path.is_empty())
-        {
-            if !intent.files.iter().any(|file| file.path.as_bytes() == path) {
-                return Err(Error::Invalid(
-                    "Recovered commit contains unrelated paths".into(),
-                ));
-            }
-        }
-        Ok(commit)
-    }
-
-    /// Locate the request by its trailer and first parent, even below HEAD.
-    pub(super) fn find_request_commit(
-        &self,
-        key: &str,
-        intent: &ReservationIntent,
-        head: &str,
-    ) -> Result<Option<String>> {
-        let matches = self.corpus.git(&[
-            "-c",
-            "trailer.separators=:",
-            "log",
-            "-z",
-            "--no-show-signature",
-            "--format=%H%x00%P%x00%(trailers:key=Orbit-Research-Request,valueonly)",
-            "--fixed-strings",
-            &format!("--grep=Orbit-Research-Request: {key}"),
-            &format!("{}..{head}", intent.parent),
-            "--",
-        ])?;
-        let mut fields = matches.split_terminator('\0');
-        while let Some(commit) = fields.next() {
-            let (Some(parents), Some(trailers)) = (fields.next(), fields.next()) else {
-                return Err(Error::Internal(
-                    "Could not read possible request commits".into(),
-                ));
-            };
-            if parents.split_whitespace().next() == Some(intent.parent.as_str())
-                && trailers.lines().any(|line| line == key)
-            {
-                return Ok(Some(commit.to_owned()));
-            }
-        }
-        Ok(None)
     }
 }
 

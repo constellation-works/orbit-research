@@ -1,13 +1,22 @@
 //! Edit policy runs on in-memory records: no Git, no filesystem.
-use crate::{
-    edit::{self, Assessment, Edit, OrbitLink},
-    record,
-    validation::Contract,
-};
+
 use orbit_research_common::Record;
 use serde_json::{Value, json};
 
+use crate::edit::{Assessment, Edit, OrbitLink};
+use crate::validation::Contract;
+use crate::{edit, record};
+
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
+
+const H001: &str = "---\nid: H001\ntitle: Claim\nstatus: supported\ntags: [x]\nderived_from: []\n\
+    created: 2026-01-01\nupdated: 2026-01-01\nrevision: 1\nassessments:\n  - date: 2026-01-02\n    \
+    research: R001\n    revision: 1\n    verdict: supports\n    strength: suggestive\n    note: \
+    first\n---\n\n## The claim\n\nOriginal statement.\n";
+
+const R001: &str = "---\nid: R001\ntitle: Study\nstatus: done\ntags: []\nderived_from: []\n\
+    created: 2026-01-01\nupdated: 2026-01-01\ntests: [H001]\n---\n\n## Result\n\nControls failed.\n\
+    ";
 
 fn contract() -> Contract {
     Contract::compile(serde_json::from_slice(SCHEMA).expect("schema JSON")).expect("contract")
@@ -25,10 +34,6 @@ fn record(kind: &str, path: &str, text: &str) -> Record {
         git_blob: String::new(),
     }
 }
-
-const H001: &str = "---\nid: H001\ntitle: Claim\nstatus: supported\ntags: [x]\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nrevision: 1\nassessments:\n  - date: 2026-01-02\n    research: R001\n    revision: 1\n    verdict: supports\n    strength: suggestive\n    note: first\n---\n\n## The claim\n\nOriginal statement.\n";
-
-const R001: &str = "---\nid: R001\ntitle: Study\nstatus: done\ntags: []\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\ntests: [H001]\n---\n\n## Result\n\nControls failed.\n";
 
 fn corpus() -> Vec<Record> {
     vec![
@@ -116,7 +121,10 @@ fn assessment_appends_in_order_and_follows_verdict_status() {
     assert_eq!(entries[0], records[0].metadata["assessments"][0]);
     assert_eq!(
         entries[1],
-        json!({"date": "2026-02-01", "research": "R001", "revision": 1, "verdict": "inconclusive", "strength": "suggestive", "note": "controls failed"})
+        json!({
+            "date": "2026-02-01", "research": "R001", "revision": 1, "verdict": "inconclusive",
+            "strength": "suggestive", "note": "controls failed"
+        })
     );
     assert_eq!(metadata["status"], "inconclusive");
     assert_eq!(metadata["revision"], 1);

@@ -4,6 +4,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// How many problems the text form of a corpus error lists before `+N more`.
+pub const ISSUE_DISPLAY_LIMIT: usize = 20;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}")]
@@ -52,35 +55,6 @@ impl std::fmt::Display for CorpusIssue {
             None => write!(formatter, "{}: {}", self.path, self.message),
         }
     }
-}
-
-/// How many problems the text form of a corpus error lists before `+N more`.
-pub const ISSUE_DISPLAY_LIMIT: usize = 20;
-
-/// One line for a single problem; otherwise a count and the first
-/// [`ISSUE_DISPLAY_LIMIT`] problems, one per line, then `+N more`.
-pub fn render_issues(issues: &[CorpusIssue]) -> String {
-    render_issues_with(issues, "orbit-research research check")
-}
-
-/// [`render_issues`] with the command a caller should run again after fixing
-/// the problems, so a CLI can name the corpus it was given.
-pub fn render_issues_with(issues: &[CorpusIssue], rerun: &str) -> String {
-    if let [only] = issues {
-        return only.to_string();
-    }
-    let mut text = format!("{} problems in the corpus:", issues.len());
-    for issue in issues.iter().take(ISSUE_DISPLAY_LIMIT) {
-        text.push('\n');
-        text.push_str(&issue.to_string());
-    }
-    if issues.len() > ISSUE_DISPLAY_LIMIT {
-        text.push_str(&format!(
-            "\n+{} more; fix these and run `{rerun}` again",
-            issues.len() - ISSUE_DISPLAY_LIMIT
-        ));
-    }
-    text
 }
 
 /// Why `assess` refused a research result for lack of verifiable acceptance.
@@ -171,6 +145,32 @@ pub struct Reservation {
     /// so no commit was made. Absent means the write changed the corpus.
     #[serde(default = "changed_by_default", skip_serializing_if = "is_changed")]
     pub changed: bool,
+}
+
+/// One line for a single problem; otherwise a count and the first
+/// [`ISSUE_DISPLAY_LIMIT`] problems, one per line, then `+N more`.
+pub fn render_issues(issues: &[CorpusIssue]) -> String {
+    render_issues_with(issues, "orbit-research research check")
+}
+
+/// [`render_issues`] with the command a caller should run again after fixing
+/// the problems, so a CLI can name the corpus it was given.
+pub fn render_issues_with(issues: &[CorpusIssue], rerun: &str) -> String {
+    if let [only] = issues {
+        return only.to_string();
+    }
+    let mut text = format!("{} problems in the corpus:", issues.len());
+    for issue in issues.iter().take(ISSUE_DISPLAY_LIMIT) {
+        text.push('\n');
+        text.push_str(&issue.to_string());
+    }
+    if issues.len() > ISSUE_DISPLAY_LIMIT {
+        text.push_str(&format!(
+            "\n+{} more; fix these and run `{rerun}` again",
+            issues.len() - ISSUE_DISPLAY_LIMIT
+        ));
+    }
+    text
 }
 
 fn changed_by_default() -> bool {

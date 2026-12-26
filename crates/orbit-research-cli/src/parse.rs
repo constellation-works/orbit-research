@@ -1,14 +1,18 @@
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
 use crate::output::OutputMode;
-use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 
 #[derive(Debug, Parser)]
 #[command(
     name = "orbit-research",
     version,
     about = "Capture questions, organize research, and coordinate work through Orbit.",
-    after_help = "Start here:\n  orbit-research workspace init ./observatory\n  orbit-research research list --corpus ./observatory\n\nUse --format json for scripts. Run <COMMAND> --help for details."
+    after_help = "Start here:\n\
+        \x20 orbit-research workspace init ./observatory\n\
+        \x20 orbit-research research list --corpus ./observatory\n\n\
+        Use --format json for scripts. Run <COMMAND> --help for details."
 )]
 pub(crate) struct Cli {
     /// Output format: tables in a terminal, plain text in pipes by default.
@@ -28,39 +32,6 @@ pub(crate) struct Cli {
 }
 
 impl Cli {
-    /// The command with the global output flags hidden from the two protocol
-    /// subcommands, whose stdout is JSON-RPC or a plugin reply, never formatted.
-    fn protocol_command() -> clap::Command {
-        let mut command = Self::command();
-        // Global flags reach subcommands when the command is built.
-        command.build();
-        for name in ["mcp", "orbit-tool"] {
-            command = command.mut_subcommand(name, |subcommand| {
-                subcommand.mut_args(|arg| {
-                    if matches!(arg.get_id().as_str(), "format" | "json") {
-                        arg.hide(true)
-                    } else {
-                        arg
-                    }
-                })
-            });
-        }
-        command
-    }
-
-    /// A conflict error carrying `research plan`'s own usage line.
-    fn plan_error(message: String) -> clap::Error {
-        let mut command = Self::command();
-        command.build();
-        if let Some(plan) = command
-            .find_subcommand_mut("research")
-            .and_then(|research| research.find_subcommand_mut("plan"))
-        {
-            return plan.error(ErrorKind::ArgumentConflict, message);
-        }
-        command.error(ErrorKind::ArgumentConflict, message)
-    }
-
     pub(crate) fn try_parse_checked_from(args: &[std::ffi::OsString]) -> Result<Self, clap::Error> {
         let mut matches = Self::protocol_command().try_get_matches_from(args)?;
         let cli = <Self as clap::FromArgMatches>::from_arg_matches_mut(&mut matches)?;
@@ -99,6 +70,39 @@ impl Cli {
             }
         }
         Ok(cli)
+    }
+
+    /// The command with the global output flags hidden from the two protocol
+    /// subcommands, whose stdout is JSON-RPC or a plugin reply, never formatted.
+    fn protocol_command() -> clap::Command {
+        let mut command = Self::command();
+        // Global flags reach subcommands when the command is built.
+        command.build();
+        for name in ["mcp", "orbit-tool"] {
+            command = command.mut_subcommand(name, |subcommand| {
+                subcommand.mut_args(|arg| {
+                    if matches!(arg.get_id().as_str(), "format" | "json") {
+                        arg.hide(true)
+                    } else {
+                        arg
+                    }
+                })
+            });
+        }
+        command
+    }
+
+    /// A conflict error carrying `research plan`'s own usage line.
+    fn plan_error(message: String) -> clap::Error {
+        let mut command = Self::command();
+        command.build();
+        if let Some(plan) = command
+            .find_subcommand_mut("research")
+            .and_then(|research| research.find_subcommand_mut("plan"))
+        {
+            return plan.error(ErrorKind::ArgumentConflict, message);
+        }
+        command.error(ErrorKind::ArgumentConflict, message)
     }
 }
 

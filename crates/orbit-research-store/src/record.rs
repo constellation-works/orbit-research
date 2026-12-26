@@ -1,7 +1,16 @@
 //! Canonical Markdown encoding and filename rules.
-use crate::{Error, Result};
+
 use orbit_research_common::CorpusIssue;
 use serde_json::Value;
+
+use crate::{Error, Result};
+
+const UNTITLED_SLUG: &str = "untitled";
+
+/// A reserved R stub's Method, Result, Limitations and Next text. Delivery
+/// validation treats a section still holding one of these as unwritten.
+pub(crate) const RESEARCH_PLACEHOLDERS: [&str; 4] =
+    ["Pending.", "Pending.", "Not yet run.", "Await dispatch."];
 
 /// Split a record file into its frontmatter and body. A failure names `path`
 /// and says what the file must look like.
@@ -117,8 +126,6 @@ pub(crate) fn slug_for(title: &str) -> String {
     }
 }
 
-const UNTITLED_SLUG: &str = "untitled";
-
 /// `raw` is everything after the closing delimiter line, kept byte for byte.
 pub(crate) fn render(metadata: &Value, raw: &str) -> Result<String> {
     Ok(format!(
@@ -149,11 +156,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let month = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
-
-/// A reserved R stub's Method, Result, Limitations and Next text. Delivery
-/// validation treats a section still holding one of these as unwritten.
-pub(crate) const RESEARCH_PLACEHOLDERS: [&str; 4] =
-    ["Pending.", "Pending.", "Not yet run.", "Await dispatch."];
 
 /// The status every new record of `kind` starts in.
 pub fn initial_status(kind: &str) -> &'static str {

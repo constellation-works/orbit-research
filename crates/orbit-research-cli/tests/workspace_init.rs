@@ -1,5 +1,49 @@
+// Each subprocess has a fixture identity and no system/global Git config.
+// The application itself never invents an author or mutates user configuration.
+mod workspace {
+    use super::*;
+
+    pub fn init_without_identity(root: &Path) -> std::process::Output {
+        // The Git boundary clears command-scoped config overrides along with
+        // repository redirects. Keep this identity requirement in an isolated
+        // configuration file so the fixture still proves commit-failure rollback.
+        let config = tempfile::NamedTempFile::new().expect("private strict Git config");
+        fs::write(config.path(), "[user]\n\tuseConfigOnly = true\n")
+            .expect("require an explicit fixture identity");
+        Command::new(env!("CARGO_BIN_EXE_orbit-research"))
+            .args(["--format", "json", "workspace", "init"])
+            .arg(root)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("GIT_CONFIG_GLOBAL", config.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("run corpus initialization without identity")
+    }
+
+    pub fn init(root: &Path) -> Result<Value, String> {
+        let output = Command::new(env!("CARGO_BIN_EXE_orbit-research"))
+            .args(["--format", "json", "workspace", "init"])
+            .arg(root)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Research fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Research fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+            .output()
+            .expect("run corpus initialization");
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+        }
+        serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
+    }
+}
+
 use serde_json::Value;
-use std::{fs, path::Path, process::Command};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 
 fn git(root: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -282,47 +326,5 @@ fn fresh_corpus_is_on_main_regardless_of_git_configuration() {
         assert!(output.status.success(), "{name}: {output:?}");
         assert_eq!(git(&corpus, &["symbolic-ref", "--short", "HEAD"]), "main");
         assert_eq!(git(&corpus, &["rev-parse", "--abbrev-ref", "HEAD"]), "main");
-    }
-}
-
-// Each subprocess has a fixture identity and no system/global Git config.
-// The application itself never invents an author or mutates user configuration.
-mod workspace {
-    use super::*;
-
-    pub fn init_without_identity(root: &Path) -> std::process::Output {
-        // The Git boundary clears command-scoped config overrides along with
-        // repository redirects. Keep this identity requirement in an isolated
-        // configuration file so the fixture still proves commit-failure rollback.
-        let config = tempfile::NamedTempFile::new().expect("private strict Git config");
-        fs::write(config.path(), "[user]\n\tuseConfigOnly = true\n")
-            .expect("require an explicit fixture identity");
-        Command::new(env!("CARGO_BIN_EXE_orbit-research"))
-            .args(["--format", "json", "workspace", "init"])
-            .arg(root)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("GIT_CONFIG_GLOBAL", config.path())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .expect("run corpus initialization without identity")
-    }
-
-    pub fn init(root: &Path) -> Result<Value, String> {
-        let output = Command::new(env!("CARGO_BIN_EXE_orbit-research"))
-            .args(["--format", "json", "workspace", "init"])
-            .arg(root)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_AUTHOR_NAME", "Research fixture")
-            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
-            .env("GIT_COMMITTER_NAME", "Research fixture")
-            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
-            .output()
-            .expect("run corpus initialization");
-        if !output.status.success() {
-            return Err(String::from_utf8_lossy(&output.stderr).into_owned());
-        }
-        serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
     }
 }

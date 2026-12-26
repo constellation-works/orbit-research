@@ -4,10 +4,35 @@
 //! directly from the on-disk object database (loose or packed, including
 //! packed-refs and detached HEAD) via `gix`. `git/mod.rs` retains the process
 //! boundary for the primary-mode writer's commit/lock plumbing.
-use crate::{Error, Result};
+
 use gix::bstr::ByteSlice;
 use sha1::{Digest, Sha1};
 use std::path::Path;
+
+use crate::{Error, Result};
+
+/// One invocation's pinned commit tree, with its repository kept open only
+/// for the read. Every schema and record lookup uses this exact tree.
+pub(crate) struct CommittedView<'repo> {
+    revision: String,
+    tree: gix::Tree<'repo>,
+}
+
+impl CommittedView<'_> {
+    pub(crate) fn revision(&self) -> &str {
+        &self.revision
+    }
+
+    pub(crate) fn bytes(&self, path: &str) -> Result<Vec<u8>> {
+        tree_bytes(&self.tree, path)
+    }
+
+    pub(crate) fn paths(&self) -> Result<Vec<String>> {
+        let mut paths = Vec::new();
+        collect_paths(self.tree.repo, self.tree.clone(), "", &mut paths)?;
+        Ok(paths)
+    }
+}
 
 fn open(root: &Path) -> Result<gix::Repository> {
     // The explicit corpus is authoritative even inside a Git hook or another
@@ -90,13 +115,6 @@ fn head<'repo>(repo: &'repo gix::Repository, root: &Path) -> Result<gix::Commit<
         .map_err(|error| Error::Internal(error.to_string()))
 }
 
-/// One invocation's pinned commit tree, with its repository kept open only
-/// for the read. Every schema and record lookup uses this exact tree.
-pub(crate) struct CommittedView<'repo> {
-    revision: String,
-    tree: gix::Tree<'repo>,
-}
-
 pub(crate) fn with_head<T>(
     root: &Path,
     read: impl FnOnce(CommittedView<'_>) -> Result<T>,
@@ -150,25 +168,12 @@ pub(crate) fn delivery_base(root: &Path) -> Result<String> {
         .map(|base| base.to_string())
         .map_err(|_| {
             Error::Invalid(
-                "This worktree shares no history with the corpus's primary checkout, so its delivery has no base to compare with; create the worktree from the primary checkout's branch".into(),
+                "This worktree shares no history with the corpus's primary checkout, so its \
+                    delivery has no base to compare with; create the worktree from the primary \
+                    checkout's branch"
+                    .into(),
             )
         })
-}
-
-impl CommittedView<'_> {
-    pub(crate) fn revision(&self) -> &str {
-        &self.revision
-    }
-
-    pub(crate) fn bytes(&self, path: &str) -> Result<Vec<u8>> {
-        tree_bytes(&self.tree, path)
-    }
-
-    pub(crate) fn paths(&self) -> Result<Vec<String>> {
-        let mut paths = Vec::new();
-        collect_paths(self.tree.repo, self.tree.clone(), "", &mut paths)?;
-        Ok(paths)
-    }
 }
 
 /// Resolve any revision spec (a full object id, `HEAD`, a branch or tag name,

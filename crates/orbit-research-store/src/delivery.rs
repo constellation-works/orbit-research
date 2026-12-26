@@ -1,21 +1,18 @@
 //! Delivery gate: validate one research record at a checkout path before a run
 //! commits it. Everything here reads in-process (no Git or clock subprocess),
 //! so the sandboxed plugin can run it; nothing here writes.
-use crate::{
-    Error, Result,
-    corpus::{Corpus, Record, RecordEntry, Snapshot},
-    edit, git, record,
-    validation::validate_records,
-    worktree::binding_path,
-};
+
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::Path,
-};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use crate::corpus::{Corpus, Record, RecordEntry, Snapshot};
+use crate::validation::validate_records;
+use crate::worktree::binding_path;
+use crate::{Error, Result, edit, git, record};
 
 /// Why a delivered research record fails the gate. Serialized as the plugin
 /// error code, so each variant is a stable wire name.
@@ -114,6 +111,15 @@ pub struct DeliveryReport {
 impl DeliveryReport {
     pub fn valid(&self) -> bool {
         self.findings.is_empty()
+    }
+}
+
+impl DeliveryReport {
+    fn fail(&mut self, reason: Reason, message: impl Into<String>) {
+        self.findings.push(Finding {
+            reason,
+            message: message.into(),
+        });
     }
 }
 
@@ -469,15 +475,6 @@ impl Corpus {
 /// A commit id shortened for a message.
 fn short(revision: &str) -> &str {
     revision.get(..12).unwrap_or(revision)
-}
-
-impl DeliveryReport {
-    fn fail(&mut self, reason: Reason, message: impl Into<String>) {
-        self.findings.push(Finding {
-            reason,
-            message: message.into(),
-        });
-    }
 }
 
 fn check_provenance(record: &Record, expected: &Expected<'_>, report: &mut DeliveryReport) {

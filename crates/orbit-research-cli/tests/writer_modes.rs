@@ -1,13 +1,9 @@
-use std::{
-    collections::BTreeSet,
-    fs,
-    path::Path,
-    process::{Command, Output},
-    sync::{Arc, Barrier},
-    thread,
-};
-
 use serde_json::Value;
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::process::{Command, Output};
+use std::sync::{Arc, Barrier};
+use std::{fs, thread};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 

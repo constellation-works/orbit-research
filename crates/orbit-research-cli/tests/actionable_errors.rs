@@ -1,12 +1,33 @@
 //! The messages a person or an agent reads when a corpus, a write or the
 //! shared request storage is not in the state a command needs. Each test runs
 //! the real binary and pins what the text says to do next.
+
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
+
+trait CanonicalParent {
+    fn canonicalize_parent(&self) -> String;
+}
+
+impl CanonicalParent for std::path::PathBuf {
+    /// The state path as the binary prints it: the corpus root is canonical,
+    /// and the state directory itself no longer exists to canonicalize.
+    fn canonicalize_parent(&self) -> String {
+        let parent = self
+            .parent()
+            .expect("parent")
+            .canonicalize()
+            .expect("canonical parent");
+        parent
+            .join(self.file_name().expect("name"))
+            .display()
+            .to_string()
+    }
+}
 
 fn command() -> Command {
     let mut command = Command::new(BINARY);
@@ -113,11 +134,17 @@ fn check_list_and_show_report_every_problem_in_plain_words() {
             "{verb:?}: {text}"
         );
         assert!(
-            text.contains("questions/Q001-bad.md: status: \"bogus\" is not allowed; allowed values: open, answered, dropped"),
+            text.contains(
+                "questions/Q001-bad.md: status: \"bogus\" is not allowed; allowed \
+                values: open, answered, dropped"
+            ),
             "{text}"
         );
         assert!(
-            text.contains("questions/Q001-bad.md: derived_from[0]: \"Z9\" is not a record id; expected an id like Q001"),
+            text.contains(
+                "questions/Q001-bad.md: derived_from[0]: \"Z9\" is not a record id; \
+                expected an id like Q001"
+            ),
             "{text}"
         );
         assert!(
@@ -333,25 +360,6 @@ fn a_missing_operations_directory_is_named_and_prepare_operations_restores_it() 
     let output = run(&["--json", "research", "work-links", "--corpus", root]);
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "[]");
     assert_eq!(git(temp.path(), &["status", "--porcelain"]), "");
-}
-
-trait CanonicalParent {
-    fn canonicalize_parent(&self) -> String;
-}
-impl CanonicalParent for std::path::PathBuf {
-    /// The state path as the binary prints it: the corpus root is canonical,
-    /// and the state directory itself no longer exists to canonicalize.
-    fn canonicalize_parent(&self) -> String {
-        let parent = self
-            .parent()
-            .expect("parent")
-            .canonicalize()
-            .expect("canonical parent");
-        parent
-            .join(self.file_name().expect("name"))
-            .display()
-            .to_string()
-    }
 }
 
 #[test]

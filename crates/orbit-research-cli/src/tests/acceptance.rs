@@ -1,112 +1,5 @@
 //! The production acceptance lookup against injected readers and a fake
 //! `orbit` executable. Neither needs a real Orbit installation or plugin.
-use super::super::acceptance::{ArtifactReader, OrbitAcceptance, OrbitArtifacts};
-use super::plugin::{FakeTaskHost, call_accept, delivered};
-use orbit_research_core::{
-    AcceptanceFailure, Error, Result,
-    application::acceptance::{Acceptance, AcceptanceLookup},
-};
-use serde_json::{Value, json};
-use std::process::Command;
-use std::sync::Mutex;
-
-fn stored() -> serde_json::Value {
-    json!({
-        "research_id": "R001",
-        "commit": "c".repeat(40),
-        "blob": "b".repeat(40),
-        "run_id": "run-1",
-        "artifact_digests": {"input.csv": "d".repeat(64)},
-    })
-}
-
-/// A reader answering from one canned result and recording what was asked.
-struct Canned {
-    answer: Mutex<Option<Result<Option<String>>>>,
-    asked: Mutex<Vec<(String, String)>>,
-}
-
-impl Canned {
-    fn new(answer: Result<Option<String>>) -> Self {
-        Self {
-            answer: Mutex::new(Some(answer)),
-            asked: Mutex::default(),
-        }
-    }
-}
-
-impl ArtifactReader for &Canned {
-    fn read(&self, task: &str, path: &str) -> Result<Option<String>> {
-        self.asked
-            .lock()
-            .expect("asked")
-            .push((task.into(), path.into()));
-        self.answer
-            .lock()
-            .expect("answer")
-            .take()
-            .expect("one read")
-    }
-}
-
-fn lookup(canned: &Canned) -> Result<Option<Acceptance>> {
-    OrbitAcceptance::new(canned).acceptance("R001", "task-1")
-}
-
-fn failure(result: Result<Option<Acceptance>>) -> AcceptanceFailure {
-    match result.expect_err("a refusal") {
-        Error::Acceptance(failure) => failure,
-        other => panic!("expected an acceptance failure, got {other:?}"),
-    }
-}
-
-#[test]
-fn stored_artifact_decodes_into_the_acceptance_accept_wrote() {
-    let canned = Canned::new(Ok(Some(stored().to_string())));
-    let acceptance = lookup(&canned).expect("lookup").expect("acceptance");
-    assert_eq!(acceptance.research_id, "R001");
-    assert_eq!(acceptance.blob, "b".repeat(40));
-    assert_eq!(acceptance.run_id, "run-1");
-    assert_eq!(acceptance.artifact_digests["input.csv"], "d".repeat(64));
-    assert_eq!(
-        *canned.asked.lock().expect("asked"),
-        [("task-1".to_owned(), "research-acceptance.json".to_owned())]
-    );
-}
-
-#[test]
-fn a_task_that_never_stored_acceptance_has_none() {
-    assert!(lookup(&Canned::new(Ok(None))).expect("lookup").is_none());
-}
-
-#[test]
-fn an_unreachable_orbit_is_a_typed_refusal_never_none() {
-    let canned = Canned::new(Err(Error::Internal(
-        "`orbit tool run orbit.task.show` failed: boom".into(),
-    )));
-    let failure = failure(lookup(&canned));
-    assert!(
-        matches!(&failure, AcceptanceFailure::Unreachable { research, task, reason }
-            if research == "R001" && task == "task-1" && reason.contains("boom")),
-        "{failure:?}"
-    );
-    assert!(failure.to_string().contains("ORBIT_BIN"), "{failure}");
-}
-
-#[test]
-fn unreadable_artifacts_are_typed_refusals() {
-    for text in [
-        "not json".to_owned(),
-        json!({"research_id": "R001"}).to_string(),
-        json!({"research_id": 1, "commit": "c", "blob": "b", "run_id": "r"}).to_string(),
-    ] {
-        let failure = failure(lookup(&Canned::new(Ok(Some(text.clone())))));
-        assert!(
-            matches!(failure, AcceptanceFailure::Malformed { .. }),
-            "{text}: {failure:?}"
-        );
-    }
-}
 
 #[cfg(unix)]
 #[path = "../../tests/exec_support/mod.rs"]
@@ -114,26 +7,12 @@ mod exec_support;
 
 #[cfg(unix)]
 mod fake_orbit {
-    use super::exec_support;
-    use super::*;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
 
-    /// One shared script: its per-test canned outputs live under the working
-    /// directory the adapter runs it in, so tests never rewrite the executable.
-    fn script() -> &'static Path {
-        static SCRIPT: OnceLock<PathBuf> = OnceLock::new();
-        SCRIPT.get_or_init(|| {
-            let dir = tempfile::tempdir().expect("script dir").keep();
-            let path = dir.join("orbit");
-            exec_support::install_executable(
-                &path,
-                "#!/bin/sh\nd=\"$PWD/.git/fake-orbit\"\nprintf '%s\\n' \"$3 $5\" >> \"$d/calls\"\npwd > \"$d/cwd\"\nif [ -f \"$d/$3.fail\" ]; then cat \"$d/$3.fail\" >&2; exit 1; fi\ncat \"$d/$3.out\"\n",
-            );
-            path
-        })
-    }
+    use super::exec_support;
+    use super::*;
 
     struct Workspace(tempfile::TempDir);
 
@@ -161,6 +40,21 @@ mod fake_orbit {
         fn calls(&self) -> String {
             fs::read_to_string(self.0.path().join(".git/fake-orbit/calls")).unwrap_or_default()
         }
+    }
+
+    /// One shared script: its per-test canned outputs live under the working
+    /// directory the adapter runs it in, so tests never rewrite the executable.
+    fn script() -> &'static Path {
+        static SCRIPT: OnceLock<PathBuf> = OnceLock::new();
+        SCRIPT.get_or_init(|| {
+            let dir = tempfile::tempdir().expect("script dir").keep();
+            let path = dir.join("orbit");
+            exec_support::install_executable(
+                &path,
+                "#!/bin/sh\nd=\"$PWD/.git/fake-orbit\"\nprintf '%s\\n' \"$3 $5\" >> \"$d/calls\"\npwd > \"$d/cwd\"\nif [ -f \"$d/$3.fail\" ]; then cat \"$d/$3.fail\" >&2; exit 1; fi\ncat \"$d/$3.out\"\n",
+            );
+            path
+        })
     }
 
     fn listing() -> String {
@@ -283,6 +177,44 @@ mod fake_orbit {
     }
 }
 
+use orbit_research_core::application::acceptance::{Acceptance, AcceptanceLookup};
+use orbit_research_core::{AcceptanceFailure, Error, Result};
+use serde_json::{Value, json};
+use std::process::Command;
+use std::sync::Mutex;
+
+use super::plugin::{FakeTaskHost, call_accept, delivered};
+use crate::acceptance::{ArtifactReader, OrbitAcceptance, OrbitArtifacts};
+
+/// A reader answering from one canned result and recording what was asked.
+struct Canned {
+    answer: Mutex<Option<Result<Option<String>>>>,
+    asked: Mutex<Vec<(String, String)>>,
+}
+
+impl Canned {
+    fn new(answer: Result<Option<String>>) -> Self {
+        Self {
+            answer: Mutex::new(Some(answer)),
+            asked: Mutex::default(),
+        }
+    }
+}
+
+impl ArtifactReader for &Canned {
+    fn read(&self, task: &str, path: &str) -> Result<Option<String>> {
+        self.asked
+            .lock()
+            .expect("asked")
+            .push((task.into(), path.into()));
+        self.answer
+            .lock()
+            .expect("answer")
+            .take()
+            .expect("one read")
+    }
+}
+
 /// Reads what the plugin's `accept` tool stored in its (in-memory) task host.
 struct AcceptedByPlugin(std::sync::Arc<FakeTaskHost>);
 
@@ -295,6 +227,75 @@ impl ArtifactReader for AcceptedByPlugin {
             .expect("artifacts")
             .get(&(task.to_owned(), path.to_owned()))
             .map(Value::to_string))
+    }
+}
+
+fn stored() -> serde_json::Value {
+    json!({
+        "research_id": "R001",
+        "commit": "c".repeat(40),
+        "blob": "b".repeat(40),
+        "run_id": "run-1",
+        "artifact_digests": {"input.csv": "d".repeat(64)},
+    })
+}
+
+fn lookup(canned: &Canned) -> Result<Option<Acceptance>> {
+    OrbitAcceptance::new(canned).acceptance("R001", "task-1")
+}
+
+fn failure(result: Result<Option<Acceptance>>) -> AcceptanceFailure {
+    match result.expect_err("a refusal") {
+        Error::Acceptance(failure) => failure,
+        other => panic!("expected an acceptance failure, got {other:?}"),
+    }
+}
+
+#[test]
+fn stored_artifact_decodes_into_the_acceptance_accept_wrote() {
+    let canned = Canned::new(Ok(Some(stored().to_string())));
+    let acceptance = lookup(&canned).expect("lookup").expect("acceptance");
+    assert_eq!(acceptance.research_id, "R001");
+    assert_eq!(acceptance.blob, "b".repeat(40));
+    assert_eq!(acceptance.run_id, "run-1");
+    assert_eq!(acceptance.artifact_digests["input.csv"], "d".repeat(64));
+    assert_eq!(
+        *canned.asked.lock().expect("asked"),
+        [("task-1".to_owned(), "research-acceptance.json".to_owned())]
+    );
+}
+
+#[test]
+fn a_task_that_never_stored_acceptance_has_none() {
+    assert!(lookup(&Canned::new(Ok(None))).expect("lookup").is_none());
+}
+
+#[test]
+fn an_unreachable_orbit_is_a_typed_refusal_never_none() {
+    let canned = Canned::new(Err(Error::Internal(
+        "`orbit tool run orbit.task.show` failed: boom".into(),
+    )));
+    let failure = failure(lookup(&canned));
+    assert!(
+        matches!(&failure, AcceptanceFailure::Unreachable { research, task, reason }
+            if research == "R001" && task == "task-1" && reason.contains("boom")),
+        "{failure:?}"
+    );
+    assert!(failure.to_string().contains("ORBIT_BIN"), "{failure}");
+}
+
+#[test]
+fn unreadable_artifacts_are_typed_refusals() {
+    for text in [
+        "not json".to_owned(),
+        json!({"research_id": "R001"}).to_string(),
+        json!({"research_id": 1, "commit": "c", "blob": "b", "run_id": "r"}).to_string(),
+    ] {
+        let failure = failure(lookup(&Canned::new(Ok(Some(text.clone())))));
+        assert!(
+            matches!(failure, AcceptanceFailure::Malformed { .. }),
+            "{text}: {failure:?}"
+        );
     }
 }
 

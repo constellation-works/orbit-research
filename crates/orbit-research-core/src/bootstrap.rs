@@ -1,6 +1,10 @@
 //! Assemble application state without starting an execution engine.
-use crate::{Research, Result, application::acceptance::NoAcceptanceStore, runtime::Application};
+
 use std::path::Path;
+
+use crate::application::acceptance::NoAcceptanceStore;
+use crate::runtime::Application;
+use crate::{Research, Result};
 
 impl Application {
     pub fn local(root: &Path) -> Result<Self> {

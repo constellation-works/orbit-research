@@ -1,6 +1,8 @@
 use orbit_research_core::api::Application;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
 
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
@@ -396,7 +398,10 @@ fn operation_inputs_cannot_replace_fixed_root_or_declare_unknown_fields() {
         ),
         (
             "research.plan",
-            json!({"shape":"investigation","research_id":"R001","objective":"objective","backend":"other"}),
+            json!({
+                "shape":"investigation", "research_id":"R001", "objective":"objective",
+                "backend":"other"
+            }),
         ),
     ];
     for (operation, input) in cases {

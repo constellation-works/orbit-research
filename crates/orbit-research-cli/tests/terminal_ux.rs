@@ -1,7 +1,6 @@
+use serde_json::Value;
 use std::path::Path;
 use std::process::{Command, Output};
-
-use serde_json::Value;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 

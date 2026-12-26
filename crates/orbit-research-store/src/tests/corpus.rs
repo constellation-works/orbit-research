@@ -1,8 +1,14 @@
-use crate::corpus::Corpus;
-use std::{fs, path::Path, process::Command};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
 
+use crate::corpus::Corpus;
+
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
+
+const OPEN: &str = "title: T\nstatus: open\ntags: [x]\nderived_from: []\ncreated: 2026-01-01\n\
+    updated: 2026-01-01\nanswered_by: []";
 
 fn command(root: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -407,7 +413,10 @@ fn rejects_a_slug_that_disagrees_with_the_filename_or_title() {
     let error = Corpus::open(temp.path()).unwrap().snapshot().unwrap_err();
     let message = error.to_string();
     assert!(
-        message.contains("questions/Q001-wrong-slug.md: title: the title gives the path slug \"expected-title\" but the path uses \"wrong-slug\""),
+        message.contains(
+            "questions/Q001-wrong-slug.md: title: the title gives the path slug \"\
+            expected-title\" but the path uses \"wrong-slug\""
+        ),
         "{message}"
     );
     assert!(message.contains("add `slug: wrong-slug`"), "{message}");
@@ -539,8 +548,6 @@ fn published_distinguishes_invalid_refs_from_valid_non_ancestors() {
     );
     assert!(!corpus.published(&unrelated, "HEAD").unwrap());
 }
-
-const OPEN: &str = "title: T\nstatus: open\ntags: [x]\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nanswered_by: []";
 
 fn issues(error: orbit_research_common::Error) -> Vec<orbit_research_common::CorpusIssue> {
     match error {

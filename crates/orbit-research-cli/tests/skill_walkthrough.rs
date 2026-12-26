@@ -20,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const SKILL: &str = include_str!("../../../.orbit-plugin/skills/loop/SKILL.md");
+
 const LOOP: &str = "## The loop";
+
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 
 /// A stub `orbit`: logs each call, keeps one task and answers the two

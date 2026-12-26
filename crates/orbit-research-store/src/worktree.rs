@@ -1,18 +1,23 @@
 //! Worktree mode: an agent's validated, uncommitted write of its reserved R.
 //! The run's own commit step publishes the files; this writer never allocates
 //! IDs, commits, or touches any other record.
-use crate::{
-    Error, Result,
-    corpus::Corpus,
-    edit::{self, Edit},
-    record,
-    writer::{atomic_write, exclusive_lock, refuse_unsafe_path, safe_create_dirs},
-};
+
 use serde::Serialize;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::corpus::Corpus;
+use crate::edit::Edit;
+use crate::writer::{atomic_write, exclusive_lock, refuse_unsafe_path, safe_create_dirs};
+use crate::{Error, Result, edit, record};
+
+/// Where the writer keeps its lock and binding, relative to the worktree root.
+/// An agent's sandbox mounts the worktree's Git directory read-only, so this
+/// state lives in the worktree's scratch directory, which Orbit never commits.
+const STATE_DIR: &str = ".orbit/tmp/orbit-research";
+
+/// Names the one reserved R this worktree writes, set by its first write.
+const BINDING: &str = "reserved";
 
 /// Files written in a run worktree, uncommitted.
 #[derive(Debug, Serialize)]
@@ -25,23 +30,6 @@ pub struct WorktreeWrite {
     /// Present (false) only when every file already held these exact bytes.
     #[serde(skip_serializing_if = "is_changed")]
     pub changed: bool,
-}
-
-fn is_changed(changed: &bool) -> bool {
-    *changed
-}
-
-/// Where the writer keeps its lock and binding, relative to the worktree root.
-/// An agent's sandbox mounts the worktree's Git directory read-only, so this
-/// state lives in the worktree's scratch directory, which Orbit never commits.
-const STATE_DIR: &str = ".orbit/tmp/orbit-research";
-
-/// Names the one reserved R this worktree writes, set by its first write.
-const BINDING: &str = "reserved";
-
-/// The file naming the one reserved R this worktree's writer is bound to.
-pub(crate) fn binding_path(root: &Path) -> PathBuf {
-    root.join(STATE_DIR).join(BINDING)
 }
 
 impl Corpus {
@@ -149,4 +137,13 @@ impl Corpus {
             changed,
         })
     }
+}
+
+fn is_changed(changed: &bool) -> bool {
+    *changed
+}
+
+/// The file naming the one reserved R this worktree's writer is bound to.
+pub(crate) fn binding_path(root: &Path) -> PathBuf {
+    root.join(STATE_DIR).join(BINDING)
 }

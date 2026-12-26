@@ -1,4 +1,4 @@
-use super::super::sink::{Mode, OutputMode, OutputSink};
+use crate::output::sink::{Mode, OutputMode, OutputSink};
 
 #[test]
 fn pipe_never_inherits_terminal_width_or_color() {

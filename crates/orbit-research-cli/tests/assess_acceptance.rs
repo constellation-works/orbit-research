@@ -15,56 +15,6 @@ use std::sync::OnceLock;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 
-/// One shared script. Its canned outputs live in the corpus's `.git/fake-orbit`
-/// (invisible to `git status`), found from the working directory the writer runs
-/// it in, so each test keeps its own state without rewriting the executable.
-fn fake_orbit() -> &'static Path {
-    static SCRIPT: OnceLock<PathBuf> = OnceLock::new();
-    SCRIPT.get_or_init(|| {
-        let path = tempfile::tempdir().expect("script dir").keep().join("orbit");
-        exec_support::install_executable(
-            &path,
-            "#!/bin/sh\nd=\"$PWD/.git/fake-orbit\"\nprintf '%s\\n' \"$3 $5\" >> \"$d/calls\"\nif [ -f \"$d/$3.fail\" ]; then cat \"$d/$3.fail\" >&2; exit 1; fi\ncat \"$d/$3.out\"\n",
-        );
-        path
-    })
-}
-
-fn command(orbit: &Path) -> Command {
-    let mut command = Command::new(BINARY);
-    command
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("ORBIT_BIN", orbit)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", "Assess fixture")
-        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
-        .env("GIT_COMMITTER_NAME", "Assess fixture")
-        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid");
-    command
-}
-
-fn git(root: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_AUTHOR_NAME", "Assess fixture")
-        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
-        .env("GIT_COMMITTER_NAME", "Assess fixture")
-        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
-        .output()
-        .expect("run fixture Git");
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout)
-        .expect("Git text")
-        .trim()
-        .to_owned()
-}
-
 struct Fixture {
     _temp: tempfile::TempDir,
     root: PathBuf,
@@ -198,6 +148,56 @@ impl Fixture {
             .expect("diagnostic")
             .to_owned()
     }
+}
+
+/// One shared script. Its canned outputs live in the corpus's `.git/fake-orbit`
+/// (invisible to `git status`), found from the working directory the writer runs
+/// it in, so each test keeps its own state without rewriting the executable.
+fn fake_orbit() -> &'static Path {
+    static SCRIPT: OnceLock<PathBuf> = OnceLock::new();
+    SCRIPT.get_or_init(|| {
+        let path = tempfile::tempdir().expect("script dir").keep().join("orbit");
+        exec_support::install_executable(
+            &path,
+            "#!/bin/sh\nd=\"$PWD/.git/fake-orbit\"\nprintf '%s\\n' \"$3 $5\" >> \"$d/calls\"\nif [ -f \"$d/$3.fail\" ]; then cat \"$d/$3.fail\" >&2; exit 1; fi\ncat \"$d/$3.out\"\n",
+        );
+        path
+    })
+}
+
+fn command(orbit: &Path) -> Command {
+    let mut command = Command::new(BINARY);
+    command
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("ORBIT_BIN", orbit)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "Assess fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Assess fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid");
+    command
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "Assess fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Assess fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+        .output()
+        .expect("run fixture Git");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout)
+        .expect("Git text")
+        .trim()
+        .to_owned()
 }
 
 #[test]

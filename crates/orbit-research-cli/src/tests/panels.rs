@@ -2,20 +2,90 @@
 //! `serve_plugin_tool_call_with_host` entry point the `orbit-tool` subcommand
 //! serves. Orbit's own conformance run can only reach the no-corpus state, so
 //! rows, empty states and the task callbacks are pinned here.
-use super::super::acceptance_cache;
-use super::super::panels::{Limits, VERBS, serve, serve_with};
-use super::super::plugin::{
-    OrbitCliTaskHost, TaskHost, TaskRef, TaskState, serve_plugin_tool_call_with_host,
-};
+
 use orbit_research_core::{Error, Result};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Cursor;
+use std::path::Path;
+use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use std::{fs, io::Cursor, path::Path, process::Command};
 use tempfile::TempDir;
 
+use crate::acceptance_cache;
+use crate::panels::{Limits, VERBS, serve, serve_with};
+use crate::plugin::{
+    OrbitCliTaskHost, TaskHost, TaskRef, TaskState, serve_plugin_tool_call_with_host,
+};
+
 const SCHEMA: &[u8] = include_bytes!("../../../orbit-research-core/tests/fixtures/schema.json");
+
+const ASSESSMENTS: [&str; 4] = [
+    "  - {date: 2026-09-05, research: R001, revision: 1, verdict: inconclusive, strength: anecdote}",
+    "  - {date: 2026-09-06, research: R001, revision: 1, verdict: supports, strength: suggestive}",
+    "  - {date: 2026-09-14, research: R001, revision: 2, verdict: supports, strength: suggestive}",
+    "  - {date: 2026-09-15, research: R002, revision: 2, verdict: refutes, strength: strong, note: Control failed in the rerun.}",
+];
+
+/// An in-memory `orbit.task.show` + `orbit.task.artifact.get` stand-in. Only
+/// artifact reads are meaningful to the panels; everything else is unused.
+#[derive(Default)]
+struct ArtifactHost {
+    artifacts: BTreeMap<String, Value>,
+    failing: bool,
+    /// Tasks whose read fails while every other read succeeds.
+    unreadable: BTreeSet<String>,
+    reads: Mutex<Vec<String>>,
+}
+
+impl ArtifactHost {
+    /// `task` stores an acceptance of `research` as it is committed in `root`.
+    fn accepted(root: &Path, task: &str, research: &str) -> Self {
+        let mut host = Self::default();
+        host.artifacts.insert(
+            task.into(),
+            acceptance(research, &readme_blob(root, research)),
+        );
+        host
+    }
+}
+
+impl TaskHost for ArtifactHost {
+    fn list_by_tag(&self, _: &str, _: &str) -> Result<Vec<TaskRef>> {
+        Err(Error::Internal("a panel never lists tasks".into()))
+    }
+
+    fn create(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &[String],
+        _: &[String],
+    ) -> Result<TaskRef> {
+        Err(Error::Internal("a panel never creates tasks".into()))
+    }
+
+    fn task_state(&self, _: &str) -> Result<TaskState> {
+        Err(Error::Internal("a panel never reads task state".into()))
+    }
+
+    fn get_artifact(&self, id: &str, path: &str) -> Result<Option<Value>> {
+        assert_eq!(path, "research-acceptance.json");
+        self.reads.lock().expect("reads").push(id.into());
+        if self.failing || self.unreadable.contains(id) {
+            return Err(Error::Internal("simulated callback refusal".into()));
+        }
+        Ok(self.artifacts.get(id).cloned())
+    }
+
+    fn put_artifact(&self, _: &Path, _: &str, _: &str) -> Result<()> {
+        Err(Error::Internal("a panel never writes artifacts".into()))
+    }
+}
 
 /// A Git-backed corpus holding exactly `records` (corpus-relative path, text).
 fn corpus_with(records: &[(String, String)]) -> TempDir {
@@ -88,17 +158,11 @@ fn result(
     )
 }
 
-const ASSESSMENTS: [&str; 4] = [
-    "  - {date: 2026-09-05, research: R001, revision: 1, verdict: inconclusive, strength: anecdote}",
-    "  - {date: 2026-09-06, research: R001, revision: 1, verdict: supports, strength: suggestive}",
-    "  - {date: 2026-09-14, research: R001, revision: 2, verdict: supports, strength: suggestive}",
-    "  - {date: 2026-09-15, research: R002, revision: 2, verdict: refutes, strength: strong, note: Control failed in the rerun.}",
-];
-
 /// Three questions (two open), two hypotheses (one with two results that
 /// disagree on its current revision), three results (two delivered).
 fn research_corpus() -> TempDir {
-    let long = "Why does the macOS runner flake on the cache warm-up step only when the workspace was restored from an older snapshot";
+    let long = "Why does the macOS runner flake on the cache warm-up step only when the workspace \
+        was restored from an older snapshot";
     let records = [
         question("Q001", "flaky-ci", "Why does CI flake on macOS", "open", "[ci, evidence]", "[]"),
         question("Q002", "retries", "Do retries help", "answered", "[logic]", "[R001]"),
@@ -112,36 +176,15 @@ fn research_corpus() -> TempDir {
         ),
         (
             "hypotheses/H002-warm-up.md".to_owned(),
-            "---\nid: H002\nslug: warm-up\ntitle: Cache warm-up dominates\nstatus: open\ntags: []\nderived_from: [Q003]\ncreated: 2026-09-03\nupdated: 2026-09-03\nrevision: 1\nassessments: []\n---\nBody.\n".to_owned(),
+            "---\nid: H002\nslug: warm-up\ntitle: Cache warm-up dominates\nstatus: open\ntags: []\n\
+                derived_from: [Q003]\ncreated: 2026-09-03\nupdated: 2026-09-03\nrevision: 1\n\
+                assessments: []\n---\nBody.\n".to_owned(),
         ),
         result("R001", "baseline", "done", "[H001]", "[Q002]", Some(("ORB-1", "jrun-1"))),
         result("R002", "rerun", "done", "[H001]", "[Q001]", Some(("ORB-2", "jrun-2"))),
         result("R003", "warm", "planned", "[H002]", "[Q003]", None),
     ];
     corpus_with(&records)
-}
-
-/// An in-memory `orbit.task.show` + `orbit.task.artifact.get` stand-in. Only
-/// artifact reads are meaningful to the panels; everything else is unused.
-#[derive(Default)]
-struct ArtifactHost {
-    artifacts: BTreeMap<String, Value>,
-    failing: bool,
-    /// Tasks whose read fails while every other read succeeds.
-    unreadable: BTreeSet<String>,
-    reads: Mutex<Vec<String>>,
-}
-
-impl ArtifactHost {
-    /// `task` stores an acceptance of `research` as it is committed in `root`.
-    fn accepted(root: &Path, task: &str, research: &str) -> Self {
-        let mut host = Self::default();
-        host.artifacts.insert(
-            task.into(),
-            acceptance(research, &readme_blob(root, research)),
-        );
-        host
-    }
 }
 
 /// The artifact `accept` stores: the full `Acceptance`, as `assess` reads it.
@@ -188,37 +231,6 @@ fn prepare_state(root: &Path) -> std::path::PathBuf {
     state
 }
 
-impl TaskHost for ArtifactHost {
-    fn list_by_tag(&self, _: &str, _: &str) -> Result<Vec<TaskRef>> {
-        Err(Error::Internal("a panel never lists tasks".into()))
-    }
-    fn create(
-        &self,
-        _: &str,
-        _: &str,
-        _: &str,
-        _: &str,
-        _: &[String],
-        _: &[String],
-    ) -> Result<TaskRef> {
-        Err(Error::Internal("a panel never creates tasks".into()))
-    }
-    fn task_state(&self, _: &str) -> Result<TaskState> {
-        Err(Error::Internal("a panel never reads task state".into()))
-    }
-    fn get_artifact(&self, id: &str, path: &str) -> Result<Option<Value>> {
-        assert_eq!(path, "research-acceptance.json");
-        self.reads.lock().expect("reads").push(id.into());
-        if self.failing || self.unreadable.contains(id) {
-            return Err(Error::Internal("simulated callback refusal".into()));
-        }
-        Ok(self.artifacts.get(id).cloned())
-    }
-    fn put_artifact(&self, _: &Path, _: &str, _: &str) -> Result<()> {
-        Err(Error::Internal("a panel never writes artifacts".into()))
-    }
-}
-
 fn panel(verb: &str, root: &Path, host: &dyn TaskHost) -> Value {
     let reply = serve(verb, json!({}), root, host);
     assert_eq!(reply["ok"], true, "{verb}: {reply}");
@@ -246,7 +258,8 @@ fn open_questions_lists_open_questions_with_tags_and_linked_tasks() {
         json!([
             // Same update date, so the higher id leads.
             {"id": "Q003",
-             "question": "Why does the macOS runner flake on the cache warm-up step only when the workspa…",
+             "question": "Why does the macOS runner flake on the cache warm-up step only when the \
+                 workspa…",
              "tags": null, "tasks": null, "updated": "2026-09-12"},
             {"id": "Q001", "question": "Why does CI flake on macOS", "tags": "ci, evidence",
              "tasks": "ORB-1, ORB-2", "updated": "2026-09-12"},
@@ -284,7 +297,12 @@ fn agreeing_results_on_one_revision_are_not_marked_disputed() {
         question("Q001", "q", "Q", "open", "[]", "[]"),
         (
             "hypotheses/H001-h.md".to_owned(),
-            "---\nid: H001\nslug: h\ntitle: H\nstatus: supported\ntags: []\nderived_from: [Q001]\ncreated: 2026-09-03\nupdated: 2026-09-15\nrevision: 1\nassessments:\n  - {date: 2026-09-05, research: R001, revision: 1, verdict: supports, strength: strong}\n  - {date: 2026-09-06, research: R002, revision: 1, verdict: supports, strength: anecdote}\n---\nBody.\n".to_owned(),
+            "---\nid: H001\nslug: h\ntitle: H\nstatus: supported\ntags: []\nderived_from: [Q001]\n\
+                created: 2026-09-03\nupdated: 2026-09-15\nrevision: 1\nassessments:\n  - {date: \
+                2026-09-05, research: R001, revision: 1, verdict: supports, strength: strong}\n  - \
+                {date: 2026-09-06, research: R002, revision: 1, verdict: supports, strength: \
+                anecdote}\n---\nBody.\n"
+                .to_owned(),
         ),
         result("R001", "a", "done", "[H001]", "[Q001]", None),
         result("R002", "b", "done", "[H001]", "[Q001]", None),
@@ -434,15 +452,18 @@ fn an_empty_corpus_gets_one_intentional_status_row_per_table() {
     let host = ArtifactHost::default();
     assert_eq!(
         panel("open-questions", temp.path(), &host),
-        json!([{"status": "No questions captured yet. Capture one with `orbit-research research capture`."}])
+        json!([{"status": "No questions captured yet. Capture one with `orbit-research research \
+            capture`."}])
     );
     assert_eq!(
         panel("awaiting-acceptance", temp.path(), &host),
-        json!([{"status": "No delivered results yet. A result appears here once its investigation run commits it."}])
+        json!([{"status": "No delivered results yet. A result appears here once its investigation \
+            run commits it."}])
     );
     assert_eq!(
         panel("hypotheses", temp.path(), &host),
-        json!([{"status": "No hypotheses yet. Create one with `orbit-research research create --kind H`."}])
+        json!([{"status": "No hypotheses yet. Create one with `orbit-research research create \
+            --kind H`."}])
     );
     let health = panel("corpus-health", temp.path(), &host);
     assert_eq!(health["Corpus"], "Valid");
@@ -479,7 +500,10 @@ fn a_corpus_without_open_questions_or_pending_results_says_so() {
 #[test]
 fn a_workspace_without_a_corpus_shows_a_short_message_not_an_error() {
     let temp = tempfile::tempdir().expect("empty workspace");
-    let message = "This workspace has no research corpus. The plugin reads the workspace root as the corpus, and `orbit-research workspace init` refuses a non-empty directory, so a research corpus needs its own new, empty directory: create it with `orbit-research workspace init <dir>` and register that directory as an Orbit workspace.";
+    let message = "This workspace has no research corpus. The plugin reads the workspace root as \
+        the corpus, and `orbit-research workspace init` refuses a non-empty directory, so a \
+        research corpus needs its own new, empty directory: create it with `orbit-research \
+        workspace init <dir>` and register that directory as an Orbit workspace.";
     for verb in ["open-questions", "awaiting-acceptance", "hypotheses"] {
         assert_eq!(
             panel(verb, temp.path(), &ArtifactHost::default()),
@@ -553,7 +577,8 @@ fn every_panel_gives_the_same_unavailable_answer_for_a_schema_failure() {
 
 #[test]
 fn a_very_long_problem_is_cut_at_a_word_with_an_ellipsis() {
-    let slug = "a-slug-long-enough-to-push-the-first-problem-past-the-width-of-the-panel-and-then-some-more-words";
+    let slug = "a-slug-long-enough-to-push-the-first-problem-past-the-\
+                width-of-the-panel-and-then-some-more-words";
     let temp = corpus_with(&[question("Q001", slug, "One", "bogus", "[]", "[]")]);
     let output = panel("open-questions", temp.path(), &ArtifactHost::default());
     let message = output[0]["status"].as_str().expect("status");
@@ -1033,7 +1058,7 @@ fn a_partial_artifact_is_unknown_and_never_cached() {
 
 #[test]
 fn the_panel_and_assess_agree_on_what_a_readable_acceptance_is() {
-    use super::super::acceptance::decode_value;
+    use crate::acceptance::decode_value;
     let blob = "b".repeat(40);
     let full = acceptance("R001", &blob);
     assert!(decode_value("R001", "ORB-1", full).is_ok());
@@ -1248,7 +1273,11 @@ fn every_table_is_capped_with_a_last_row_that_says_how_many_are_left() {
         .map(|n| {
             (
                 format!("hypotheses/H{n:03}-h.md"),
-                format!("---\nid: H{n:03}\nslug: h\ntitle: H\nstatus: open\ntags: []\nderived_from: []\ncreated: 2026-09-03\nupdated: 2026-09-03\nrevision: 1\nassessments: []\n---\nBody.\n"),
+                format!(
+                    "---\nid: H{n:03}\nslug: h\ntitle: H\nstatus: open\ntags: []\n\
+                    derived_from: []\ncreated: 2026-09-03\nupdated: 2026-09-03\nrevision: 1\n\
+                    assessments: []\n---\nBody.\n"
+                ),
             )
         })
         .collect();

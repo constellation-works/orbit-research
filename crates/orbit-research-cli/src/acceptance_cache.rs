@@ -20,14 +20,18 @@
 //!   target. It never follows a symlink;
 //! - every failure, including a sandbox that denies the write, falls back to
 //!   the live query.
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const STATE_PATH: &str = "_data/orbit-research-operations";
+
 const MARKER: &str = ".layout";
+
 const DIRECTORY: &str = "acceptance";
+
 /// Entries are a few dozen bytes; refuse to read anything much larger.
 const MAX_ENTRY_BYTES: u64 = 4096;
 

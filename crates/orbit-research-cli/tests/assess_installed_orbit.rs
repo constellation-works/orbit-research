@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
+
 const WORKSPACE: &str = "assess-installed-test";
 
 struct Fixture {

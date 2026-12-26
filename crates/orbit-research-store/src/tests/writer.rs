@@ -1,19 +1,19 @@
-use crate::{
-    Error,
-    corpus::Corpus,
-    edit::{Assessment, Edit},
-    writer::WriteOutcome,
-};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-    sync::Arc,
-    thread,
-};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::{fs, thread};
 use tempfile::TempDir;
 
+use crate::Error;
+use crate::corpus::Corpus;
+use crate::edit::{Assessment, Edit};
+use crate::writer::WriteOutcome;
+
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
+
+const HYPOTHESIS: &str = "---\nid: H001\ntitle: Claim\nstatus: open\ntags: [x]\nderived_from: []\n\
+    created: 2026-01-01\nupdated: 2026-01-01\nrevision: 1\nassessments: []\n---\n\n## The claim\n\n\
+    Original statement.\n";
 
 pub(super) fn git(root: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -1124,8 +1124,6 @@ fn malformed_intent_is_reported_and_preserved_without_reallocation() {
     assert_eq!(fs::read(&path).unwrap(), b"{\"request_digest\":");
     assert_eq!(git(temp.path(), &["rev-parse", "HEAD"]), first.commit);
 }
-
-const HYPOTHESIS: &str = "---\nid: H001\ntitle: Claim\nstatus: open\ntags: [x]\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nrevision: 1\nassessments: []\n---\n\n## The claim\n\nOriginal statement.\n";
 
 /// A hypothesis and a delivered research result that tests it.
 fn hypothesis_fixture() -> TempDir {

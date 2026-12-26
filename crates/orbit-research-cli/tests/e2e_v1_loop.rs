@@ -41,7 +41,6 @@
 
 mod common;
 
-use common::{Installed, Mcp, json_output, mcp_output};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fmt::{Debug, Display};
@@ -54,8 +53,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use common::{Installed, Mcp, json_output, mcp_output};
+
 const WORKSPACE: &str = "research-e2e";
+
 const QUESTION: &str = "Does the mean of a small sample agree with its shuffled control?";
+
 /// Generous for a scripted run; a hang must fail the test, not the CI job.
 const JOB_LIMIT: Duration = Duration::from_secs(600);
 
@@ -84,58 +87,6 @@ impl Scenario {
             self.0
         );
         self.note(format!("ok: {what} (`{needle}`)"));
-    }
-}
-
-/// Run `command` to completion or fail after `limit`. Output is collected
-/// off-thread; a detached Orbit worker that keeps a pipe open cannot hold the
-/// test up, because collection stops shortly after the child exits.
-fn bounded(mut command: Command, limit: Duration) -> Output {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("start bounded command");
-    let collect = |mut pipe: Box<dyn Read + Send>| {
-        let bytes = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&bytes);
-        let reader = thread::spawn(move || {
-            let mut chunk = [0_u8; 8192];
-            while let Ok(read) = pipe.read(&mut chunk) {
-                if read == 0 {
-                    break;
-                }
-                sink.lock()
-                    .expect("output sink")
-                    .extend_from_slice(&chunk[..read]);
-            }
-        });
-        (bytes, reader)
-    };
-    let (stdout, stdout_reader) = collect(Box::new(child.stdout.take().expect("stdout pipe")));
-    let (stderr, stderr_reader) = collect(Box::new(child.stderr.take().expect("stderr pipe")));
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("poll command") {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("command exceeded {limit:?}: {command:?}");
-        }
-        thread::sleep(Duration::from_millis(100));
-    };
-    let grace = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < grace && !(stdout_reader.is_finished() && stderr_reader.is_finished()) {
-        thread::sleep(Duration::from_millis(50));
-    }
-    let take = |bytes: &Arc<Mutex<Vec<u8>>>| bytes.lock().expect("collected output").clone();
-    Output {
-        status,
-        stdout: take(&stdout),
-        stderr: take(&stderr),
     }
 }
 
@@ -170,14 +121,6 @@ struct Lab {
     installed: Installed,
     control: PathBuf,
     branch: String,
-}
-
-impl Deref for Lab {
-    type Target = Installed;
-
-    fn deref(&self) -> &Installed {
-        &self.installed
-    }
 }
 
 impl Lab {
@@ -499,6 +442,66 @@ impl Lab {
             .lines()
             .map(str::to_owned)
             .collect()
+    }
+}
+
+impl Deref for Lab {
+    type Target = Installed;
+
+    fn deref(&self) -> &Installed {
+        &self.installed
+    }
+}
+
+/// Run `command` to completion or fail after `limit`. Output is collected
+/// off-thread; a detached Orbit worker that keeps a pipe open cannot hold the
+/// test up, because collection stops shortly after the child exits.
+fn bounded(mut command: Command, limit: Duration) -> Output {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start bounded command");
+    let collect = |mut pipe: Box<dyn Read + Send>| {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&bytes);
+        let reader = thread::spawn(move || {
+            let mut chunk = [0_u8; 8192];
+            while let Ok(read) = pipe.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                sink.lock()
+                    .expect("output sink")
+                    .extend_from_slice(&chunk[..read]);
+            }
+        });
+        (bytes, reader)
+    };
+    let (stdout, stdout_reader) = collect(Box::new(child.stdout.take().expect("stdout pipe")));
+    let (stderr, stderr_reader) = collect(Box::new(child.stderr.take().expect("stderr pipe")));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("poll command") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("command exceeded {limit:?}: {command:?}");
+        }
+        thread::sleep(Duration::from_millis(100));
+    };
+    let grace = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < grace && !(stdout_reader.is_finished() && stderr_reader.is_finished()) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let take = |bytes: &Arc<Mutex<Vec<u8>>>| bytes.lock().expect("collected output").clone();
+    Output {
+        status,
+        stdout: take(&stdout),
+        stderr: take(&stderr),
     }
 }
 

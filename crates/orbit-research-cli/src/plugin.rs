@@ -4,13 +4,13 @@
 //! reply. All research operations delegate to Core, as MCP does; this
 //! transport speaks the plugin envelope instead of JSON-RPC and always exits
 //! `0`, carrying failure in `ok:false` rather than a process exit code.
-use crate::panels;
-use orbit_research_core::{
-    Error, Research, Result,
-    api::Application,
-    application::{Operation, acceptance::Acceptance, operations::check_request_key},
-    delivery::{DeliveryReport, Expected},
-};
+
+use orbit_research_core::api::Application;
+use orbit_research_core::application::Operation;
+use orbit_research_core::application::acceptance::Acceptance;
+use orbit_research_core::application::operations::check_request_key;
+use orbit_research_core::delivery::{DeliveryReport, Expected};
+use orbit_research_core::{Error, Research, Result};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,61 +21,17 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use crate::panels;
+
 /// Bound the complete exec envelope, including host context, before parsing.
 const MAX_PLUGIN_REQUEST_BYTES: u64 = 1024 * 1024;
 
-/// Map a plugin tool call to a Core operation. The host may send the bare
-/// verb, the local-development namespace (`research.list`) or the verified
-/// first-party namespace (`orbit.research.list`); only the trailing verb is
-/// wire contract here, so all three resolve the same way.
-fn operation_for_verb(verb: &str) -> Option<Operation> {
-    match verb {
-        "list" => Some(Operation::List),
-        "show" => Some(Operation::Show),
-        "check" => Some(Operation::Check),
-        "plan" => Some(Operation::Plan),
-        _ => None,
-    }
-}
+pub(crate) const ACCEPTANCE_ARTIFACT_PATH: &str = "research-acceptance.json";
 
-fn verb(tool: &str) -> &str {
-    tool.rsplit('.').next().unwrap_or(tool)
-}
-
-fn error_code(error: &Error) -> &'static str {
-    match error {
-        Error::InvalidInput(_) => "invalid_request",
-        Error::NotFound(_) => "record_not_found",
-        Error::Conflict(_) => "conflict",
-        Error::Refused(_) => "refused",
-        Error::Acceptance(_) => "acceptance_required",
-        Error::Invalid(_) | Error::Corpus(_) => "corpus_unavailable",
-        Error::Internal(_) => "internal",
-        Error::Io(_) => "io_error",
-        Error::Json(_) | Error::Yaml(_) => "internal",
-    }
-}
-
-pub(crate) fn error_envelope(code: &str, message: impl Into<String>) -> Value {
-    json!({"ok": false, "error": {"code": code, "message": message.into(), "retryable": false}})
-}
-
-/// The failure reply for a Core error. A corpus that fails validation also
-/// carries every problem as a `{path, field, message}` object under `problems`.
-pub(crate) fn error_reply(error: &Error) -> Value {
-    let mut reply = error_envelope(error_code(error), error.to_string());
-    if let Error::Corpus(issues) = error {
-        reply["error"]["problems"] = json!(issues);
-    }
-    reply
-}
-
-/// The plugin protocol's `version` tool reports Core's own version
-/// unconditionally: a corpus-independent health signal, so it still answers
-/// when the bound workspace has no valid corpus.
-fn version_output() -> Value {
-    json!({"ok": true, "output": {"core_version": orbit_research_core::VERSION}})
-}
+/// Scratch write root for `accept`'s own staged artifact file, granted under
+/// `permissions.fs.write`. Never `.orbit`/`.git`: the sandbox refuses any
+/// write root that reaches workspace metadata.
+const ACCEPT_SCRATCH_DIR: &str = ".orbit-research-tmp";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,10 +114,108 @@ impl OrbitCliTaskHost {
     }
 }
 
-/// The `orbit` executable: `ORBIT_BIN` when set, else `orbit` on `PATH`. The
-/// plugin transport and the writer's acceptance lookup resolve it identically.
-pub(crate) fn orbit_binary() -> String {
-    std::env::var("ORBIT_BIN").unwrap_or_else(|_| "orbit".into())
+impl TaskHost for OrbitCliTaskHost {
+    fn list_by_tag(&self, workspace: &str, tag: &str) -> Result<Vec<TaskRef>> {
+        let output = run_orbit_tool(
+            "orbit.task.list",
+            &json!({"workspace": workspace, "tag": tag}),
+        )?;
+        let tasks = output
+            .get("tasks")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        Ok(tasks
+            .iter()
+            .filter_map(|task| task.get("id").and_then(Value::as_str))
+            .map(|id| TaskRef { id: id.into() })
+            .collect())
+    }
+
+    fn create(
+        &self,
+        workspace: &str,
+        tag: &str,
+        title: &str,
+        description: &str,
+        acceptance_criteria: &[String],
+        context_files: &[String],
+    ) -> Result<TaskRef> {
+        let output = run_orbit_tool(
+            "orbit.task.add",
+            &json!({
+                "workspace": workspace,
+                "title": title,
+                "description": description,
+                "complexity": "medium",
+                "acceptance_criteria": acceptance_criteria,
+                "context_files": context_files,
+                "allow_missing_context": true,
+                "tags": [tag],
+            }),
+        )?;
+        let id = output
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Internal("orbit.task.add did not return a task id".into()))?;
+        Ok(TaskRef { id: id.into() })
+    }
+
+    fn task_state(&self, id: &str) -> Result<TaskState> {
+        let output = run_orbit_tool(
+            "orbit.task.show",
+            &json!({"id": id, "fields": ["status", "job_run_id"]}),
+        )?;
+        let status = output
+            .get("status")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Internal("orbit.task.show did not return status".into()))?
+            .to_owned();
+        let job_run_id = output
+            .get("job_run_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        Ok(TaskState { status, job_run_id })
+    }
+
+    fn get_artifact(&self, id: &str, path: &str) -> Result<Option<Value>> {
+        let Some(content) = read_task_artifact(&self.orbit(), None, id, path)? else {
+            return Ok(None);
+        };
+        serde_json::from_str(&content)
+            .map(Some)
+            .map_err(|error| Error::Internal(format!("stored {path} is not valid JSON: {error}")))
+    }
+
+    fn get_artifact_limited(
+        &self,
+        id: &str,
+        path: &str,
+        limit: CallLimit,
+    ) -> std::result::Result<Option<Value>, CallError> {
+        let Some(content) = read_task_artifact_limited(&self.orbit(), None, id, path, Some(limit))?
+        else {
+            return Ok(None);
+        };
+        serde_json::from_str(&content)
+            .map(Some)
+            .map_err(|error| CallError::Failed(format!("stored {path} is not valid JSON: {error}")))
+    }
+
+    fn put_artifact(&self, source_path: &Path, id: &str, path: &str) -> Result<()> {
+        artifact_call(
+            &self.orbit(),
+            None,
+            "put",
+            json!({
+                "id": id,
+                "source_path": source_path.to_string_lossy(),
+                "path": path,
+            }),
+            None,
+        )?;
+        Ok(())
+    }
 }
 
 /// Why one `orbit tool run` call produced no answer.
@@ -200,6 +254,136 @@ impl CallLimit {
         self.per_call
             .min(self.deadline.saturating_duration_since(Instant::now()))
     }
+}
+
+// `link`'s own input contract. Not a Core `Operation`: only this transport
+// can reach the `orbit.task.add`/`orbit.task.list` callbacks, and Core never
+// shells out to Orbit (see ARCHITECTURE.md). `plan` emits `context_files`, so
+// `link` accepts it to let that output pass through unchanged, but only when it
+// equals a scope `plan` derives for the reserved research item (the research
+// directory, one contribution unit's `code/` and `artifacts/` paths, or the
+// synthesis files; `Application::link_intent` decides), so caller input never
+// widens a task past the reserved R. Omitted, the scope is the research
+// directory. A plain (non-doc) comment: schemars would lift a
+// doc comment into the schema's `description`, which schemas/link.request.json
+// (checked for drift in src/tests/plugin.rs) does not carry.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LinkInput {
+    #[schemars(regex(pattern = "^R[0-9]{3}$"))]
+    research_id: String,
+    #[schemars(length(min = 1, max = 256))]
+    request_key: String,
+    #[schemars(length(min = 1))]
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    acceptance_criteria: Vec<String>,
+    #[serde(default)]
+    context_files: Option<Vec<String>>,
+}
+
+// `validate`'s own input contract. Not a Core `Operation`: every operation
+// opens the bound workspace, and `validate` must read only the checkout it is
+// given, because a job step's `context.workspace_root` is the primary checkout
+// even while the run's work sits in its worktree. A plain comment for the same
+// schema-description reason as `LinkInput`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ValidateInput {
+    #[schemars(length(min = 1))]
+    path: String,
+    #[schemars(regex(pattern = "^R[0-9]{3}$"))]
+    research_id: Option<String>,
+}
+
+// `accept`'s own input contract. Not a Core `Operation`: only this transport
+// reaches the `orbit.task.show`/`orbit.task.artifact.{get,put}` callbacks,
+// and Core never shells out to Orbit (see ARCHITECTURE.md). `task_id` is
+// explicit caller input, unlike `validate`'s host-attested `context.task_id`:
+// `accept` targets a specific already-delivered task, which need not be the
+// task the caller is running under. A plain comment for the same
+// schema-description reason as `LinkInput`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AcceptInput {
+    #[schemars(length(min = 1))]
+    task_id: String,
+    #[schemars(regex(pattern = "^R[0-9]{3}$"))]
+    research_id: String,
+}
+
+struct ScratchDirectory {
+    path: PathBuf,
+    #[cfg(unix)]
+    directory: fs::File,
+}
+
+struct AcceptOutcome {
+    acceptance: Acceptance,
+    /// Whether this call wrote the artifact; `false` for an idempotent retry
+    /// that found matching evidence already stored.
+    recorded: bool,
+}
+
+/// Map a plugin tool call to a Core operation. The host may send the bare
+/// verb, the local-development namespace (`research.list`) or the verified
+/// first-party namespace (`orbit.research.list`); only the trailing verb is
+/// wire contract here, so all three resolve the same way.
+fn operation_for_verb(verb: &str) -> Option<Operation> {
+    match verb {
+        "list" => Some(Operation::List),
+        "show" => Some(Operation::Show),
+        "check" => Some(Operation::Check),
+        "plan" => Some(Operation::Plan),
+        _ => None,
+    }
+}
+
+fn verb(tool: &str) -> &str {
+    tool.rsplit('.').next().unwrap_or(tool)
+}
+
+fn error_code(error: &Error) -> &'static str {
+    match error {
+        Error::InvalidInput(_) => "invalid_request",
+        Error::NotFound(_) => "record_not_found",
+        Error::Conflict(_) => "conflict",
+        Error::Refused(_) => "refused",
+        Error::Acceptance(_) => "acceptance_required",
+        Error::Invalid(_) | Error::Corpus(_) => "corpus_unavailable",
+        Error::Internal(_) => "internal",
+        Error::Io(_) => "io_error",
+        Error::Json(_) | Error::Yaml(_) => "internal",
+    }
+}
+
+pub(crate) fn error_envelope(code: &str, message: impl Into<String>) -> Value {
+    json!({"ok": false, "error": {"code": code, "message": message.into(), "retryable": false}})
+}
+
+/// The failure reply for a Core error. A corpus that fails validation also
+/// carries every problem as a `{path, field, message}` object under `problems`.
+pub(crate) fn error_reply(error: &Error) -> Value {
+    let mut reply = error_envelope(error_code(error), error.to_string());
+    if let Error::Corpus(issues) = error {
+        reply["error"]["problems"] = json!(issues);
+    }
+    reply
+}
+
+/// The plugin protocol's `version` tool reports Core's own version
+/// unconditionally: a corpus-independent health signal, so it still answers
+/// when the bound workspace has no valid corpus.
+fn version_output() -> Value {
+    json!({"ok": true, "output": {"core_version": orbit_research_core::VERSION}})
+}
+
+/// The `orbit` executable: `ORBIT_BIN` when set, else `orbit` on `PATH`. The
+/// plugin transport and the writer's acceptance lookup resolve it identically.
+pub(crate) fn orbit_binary() -> String {
+    std::env::var("ORBIT_BIN").unwrap_or_else(|_| "orbit".into())
 }
 
 fn run_orbit_tool(name: &str, input: &Value) -> Result<Value> {
@@ -407,138 +591,6 @@ pub(crate) fn read_task_artifact_limited(
         })
 }
 
-impl TaskHost for OrbitCliTaskHost {
-    fn list_by_tag(&self, workspace: &str, tag: &str) -> Result<Vec<TaskRef>> {
-        let output = run_orbit_tool(
-            "orbit.task.list",
-            &json!({"workspace": workspace, "tag": tag}),
-        )?;
-        let tasks = output
-            .get("tasks")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(tasks
-            .iter()
-            .filter_map(|task| task.get("id").and_then(Value::as_str))
-            .map(|id| TaskRef { id: id.into() })
-            .collect())
-    }
-
-    fn create(
-        &self,
-        workspace: &str,
-        tag: &str,
-        title: &str,
-        description: &str,
-        acceptance_criteria: &[String],
-        context_files: &[String],
-    ) -> Result<TaskRef> {
-        let output = run_orbit_tool(
-            "orbit.task.add",
-            &json!({
-                "workspace": workspace,
-                "title": title,
-                "description": description,
-                "complexity": "medium",
-                "acceptance_criteria": acceptance_criteria,
-                "context_files": context_files,
-                "allow_missing_context": true,
-                "tags": [tag],
-            }),
-        )?;
-        let id = output
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Error::Internal("orbit.task.add did not return a task id".into()))?;
-        Ok(TaskRef { id: id.into() })
-    }
-
-    fn task_state(&self, id: &str) -> Result<TaskState> {
-        let output = run_orbit_tool(
-            "orbit.task.show",
-            &json!({"id": id, "fields": ["status", "job_run_id"]}),
-        )?;
-        let status = output
-            .get("status")
-            .and_then(Value::as_str)
-            .ok_or_else(|| Error::Internal("orbit.task.show did not return status".into()))?
-            .to_owned();
-        let job_run_id = output
-            .get("job_run_id")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        Ok(TaskState { status, job_run_id })
-    }
-
-    fn get_artifact(&self, id: &str, path: &str) -> Result<Option<Value>> {
-        let Some(content) = read_task_artifact(&self.orbit(), None, id, path)? else {
-            return Ok(None);
-        };
-        serde_json::from_str(&content)
-            .map(Some)
-            .map_err(|error| Error::Internal(format!("stored {path} is not valid JSON: {error}")))
-    }
-
-    fn get_artifact_limited(
-        &self,
-        id: &str,
-        path: &str,
-        limit: CallLimit,
-    ) -> std::result::Result<Option<Value>, CallError> {
-        let Some(content) = read_task_artifact_limited(&self.orbit(), None, id, path, Some(limit))?
-        else {
-            return Ok(None);
-        };
-        serde_json::from_str(&content)
-            .map(Some)
-            .map_err(|error| CallError::Failed(format!("stored {path} is not valid JSON: {error}")))
-    }
-
-    fn put_artifact(&self, source_path: &Path, id: &str, path: &str) -> Result<()> {
-        artifact_call(
-            &self.orbit(),
-            None,
-            "put",
-            json!({
-                "id": id,
-                "source_path": source_path.to_string_lossy(),
-                "path": path,
-            }),
-            None,
-        )?;
-        Ok(())
-    }
-}
-
-// `link`'s own input contract. Not a Core `Operation`: only this transport
-// can reach the `orbit.task.add`/`orbit.task.list` callbacks, and Core never
-// shells out to Orbit (see ARCHITECTURE.md). `plan` emits `context_files`, so
-// `link` accepts it to let that output pass through unchanged, but only when it
-// equals a scope `plan` derives for the reserved research item (the research
-// directory, one contribution unit's `code/` and `artifacts/` paths, or the
-// synthesis files; `Application::link_intent` decides), so caller input never
-// widens a task past the reserved R. Omitted, the scope is the research
-// directory. A plain (non-doc) comment: schemars would lift a
-// doc comment into the schema's `description`, which schemas/link.request.json
-// (checked for drift in src/tests/plugin.rs) does not carry.
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct LinkInput {
-    #[schemars(regex(pattern = "^R[0-9]{3}$"))]
-    research_id: String,
-    #[schemars(length(min = 1, max = 256))]
-    request_key: String,
-    #[schemars(length(min = 1))]
-    title: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    acceptance_criteria: Vec<String>,
-    #[serde(default)]
-    context_files: Option<Vec<String>>,
-}
-
 fn link(workspace_root: &Path, input: Value, host: &dyn TaskHost) -> Result<Value> {
     let mut input: LinkInput =
         serde_json::from_value(input).map_err(|error| Error::InvalidInput(error.to_string()))?;
@@ -606,20 +658,6 @@ fn link_output(workspace_root: &Path, input: Value, host: &dyn TaskHost) -> Valu
     }
 }
 
-// `validate`'s own input contract. Not a Core `Operation`: every operation
-// opens the bound workspace, and `validate` must read only the checkout it is
-// given, because a job step's `context.workspace_root` is the primary checkout
-// even while the run's work sits in its worktree. A plain comment for the same
-// schema-description reason as `LinkInput`.
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ValidateInput {
-    #[schemars(length(min = 1))]
-    path: String,
-    #[schemars(regex(pattern = "^R[0-9]{3}$"))]
-    research_id: Option<String>,
-}
-
 fn validate(input: Value, task: &str, run: &str) -> Result<DeliveryReport> {
     let input: ValidateInput =
         serde_json::from_value(input).map_err(|error| Error::InvalidInput(error.to_string()))?;
@@ -677,34 +715,6 @@ fn validate_output(request: &Value, input: Value) -> Value {
     }
 }
 
-// `accept`'s own input contract. Not a Core `Operation`: only this transport
-// reaches the `orbit.task.show`/`orbit.task.artifact.{get,put}` callbacks,
-// and Core never shells out to Orbit (see ARCHITECTURE.md). `task_id` is
-// explicit caller input, unlike `validate`'s host-attested `context.task_id`:
-// `accept` targets a specific already-delivered task, which need not be the
-// task the caller is running under. A plain comment for the same
-// schema-description reason as `LinkInput`.
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct AcceptInput {
-    #[schemars(length(min = 1))]
-    task_id: String,
-    #[schemars(regex(pattern = "^R[0-9]{3}$"))]
-    research_id: String,
-}
-
-pub(crate) const ACCEPTANCE_ARTIFACT_PATH: &str = "research-acceptance.json";
-/// Scratch write root for `accept`'s own staged artifact file, granted under
-/// `permissions.fs.write`. Never `.orbit`/`.git`: the sandbox refuses any
-/// write root that reaches workspace metadata.
-const ACCEPT_SCRATCH_DIR: &str = ".orbit-research-tmp";
-
-struct ScratchDirectory {
-    path: PathBuf,
-    #[cfg(unix)]
-    directory: fs::File,
-}
-
 fn scratch_directory(workspace_root: &Path) -> Result<ScratchDirectory> {
     let scratch = workspace_root.canonicalize()?.join(ACCEPT_SCRATCH_DIR);
     let directory = fs::DirBuilder::new();
@@ -741,13 +751,6 @@ fn scratch_directory(workspace_root: &Path) -> Result<ScratchDirectory> {
         #[cfg(unix)]
         directory,
     })
-}
-
-struct AcceptOutcome {
-    acceptance: Acceptance,
-    /// Whether this call wrote the artifact; `false` for an idempotent retry
-    /// that found matching evidence already stored.
-    recorded: bool,
 }
 
 /// The evidence-identity fields on which a stored acceptance differs from the
@@ -787,8 +790,8 @@ fn evidence_differences(stored: &Acceptance, candidate: &Acceptance) -> Vec<&'st
 
 /// Persist (or idempotently confirm) `research-acceptance.json` for a
 /// validated delivery. A retry whose evidence identity matches returns the
-/// stored acceptance whatever the current HEAD. Only reachable once `accept_output` has confirmed the
-/// task is `review`/`done` and `validate_delivery` found nothing.
+/// stored acceptance whatever the current HEAD. Only reachable once
+/// `accept_output` has confirmed the task is `review`/`done` and `validate_delivery` found nothing.
 fn accept_record(
     workspace_root: &Path,
     research_id: &str,

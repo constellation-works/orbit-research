@@ -1,19 +1,20 @@
-use super::worktree::{Run, blob, result, run};
-use super::writer::git;
-use crate::{
-    corpus::Corpus,
-    delivery::{Expected, Reason},
-};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
+
+use super::worktree::{Run, blob, result, run};
+use super::writer::git;
+use crate::corpus::Corpus;
+use crate::delivery::{Expected, Reason};
 
 const EXPECTED: Expected<'static> = Expected {
     research_id: None,
     task: "task-1",
     run: "run-1",
 };
+
 const README: &str = "research/R001-first-study/README.md";
+
 const DATA: &str = "research/R001-first-study/data";
 
 /// A run worktree whose reserved R001 was written by the worktree-mode writer

@@ -1,8 +1,7 @@
 //! MCP transport. All research operations delegate to Core.
-use orbit_research_core::{
-    Error, Result,
-    api::{Application, tools},
-};
+
+use orbit_research_core::api::{Application, tools};
+use orbit_research_core::{Error, Result};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 

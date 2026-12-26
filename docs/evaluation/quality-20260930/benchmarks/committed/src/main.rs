@@ -1,6 +1,7 @@
 use orbit_research_store::corpus::Corpus;
 use serde_json::json;
-use std::{path::Path, time::Instant};
+use std::path::Path;
+use std::time::Instant;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

@@ -1,5 +1,8 @@
-use orbit_research_core::{Research as Corpus, work::PlanShape};
-use std::{fs, path::Path, process::Command};
+use orbit_research_core::Research as Corpus;
+use orbit_research_core::work::PlanShape;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
 
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
@@ -199,7 +202,8 @@ fn investigation_titles_carry_a_short_form_of_the_objective() {
     let (_temp, corpus) = corpus();
     let plan = investigation(&corpus, "R001", "Reproduce the baseline.\nSecond line.").unwrap();
     assert_eq!(plan.title, "Investigate R001: Reproduce the baseline.");
-    let long = "Measure how the cache warm-up step behaves when the workspace was restored from an older snapshot";
+    let long = "Measure how the cache warm-up step behaves when the workspace was restored from an \
+        older snapshot";
     let plan = investigation(&corpus, "R001", long).unwrap();
     assert_eq!(
         plan.title,

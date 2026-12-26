@@ -1,9 +1,8 @@
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-
-use serde_json::{Value, json};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 
@@ -110,7 +109,10 @@ fn every_advertised_research_tool_runs_through_the_real_mcp_transport() {
         ])
     );
 
-    let create = json!({"kind":"Q", "title":"Transport question", "body":"Original body", "request_key":"mcp-question"});
+    let create = json!({
+        "kind":"Q", "title":"Transport question", "body":"Original body",
+        "request_key":"mcp-question"
+    });
     let question = tool(&root, "research.create", create.clone());
     assert_eq!(question["id"], "Q001");
     let committed = git(&root, &["rev-parse", "HEAD"]);
@@ -128,7 +130,10 @@ fn every_advertised_research_tool_runs_through_the_real_mcp_transport() {
     );
     assert_eq!(captured["id"], "Q002");
     let before = tool(&root, "research.show", json!({"id":"Q001"}));
-    let revision = json!({"id":"Q001", "expected_blob":before["git_blob"], "title":"Revised question", "body":"Revised body", "tags":["inbox"]});
+    let revision = json!({
+        "id":"Q001", "expected_blob":before["git_blob"], "title":"Revised question",
+        "body":"Revised body", "tags":["inbox"]
+    });
     let revised = tool(&root, "research.revise", revision.clone());
     assert_eq!(revised["mode"], "primary");
     let mut retried = tool(&root, "research.revise", revision);
@@ -148,7 +153,10 @@ fn every_advertised_research_tool_runs_through_the_real_mcp_transport() {
     tool(
         &root,
         "research.revise_question",
-        json!({"id":"Q002", "expected_blob":capture["git_blob"], "title":"Revised capture", "body":"New body", "tags":[]}),
+        json!({
+            "id":"Q002", "expected_blob":capture["git_blob"], "title":"Revised capture",
+            "body":"New body", "tags":[]
+        }),
     );
     assert_eq!(
         tool(&root, "research.show", json!({"id":"Q002"}))["metadata"]["title"],
@@ -197,7 +205,10 @@ fn every_advertised_research_tool_runs_through_the_real_mcp_transport() {
     assert_eq!(tool(&root, "research.work_links", json!({})), json!([]));
     for plan in [
         json!({"shape":"investigation", "research_id":"R001", "objective":"Test transport"}),
-        json!({"shape":"contribution", "research_id":"R001", "objective":"Test transport", "unit":"work"}),
+        json!({
+            "shape":"contribution", "research_id":"R001", "objective":"Test transport",
+            "unit":"work"
+        }),
         json!({"shape":"synthesis", "research_id":"R001", "units":["work"]}),
     ] {
         assert!(
@@ -210,7 +221,10 @@ fn every_advertised_research_tool_runs_through_the_real_mcp_transport() {
     let stale = request(
         &root,
         "tools/call",
-        json!({"name":"research.revise", "arguments":{"id":"Q001", "expected_blob":before["git_blob"], "title":"Stale edit"}}),
+        json!({
+            "name":"research.revise",
+            "arguments":{"id":"Q001", "expected_blob":before["git_blob"], "title":"Stale edit"}
+        }),
     );
     assert_eq!(stale["isError"], true, "{stale}");
     assert!(
@@ -224,7 +238,13 @@ fn every_advertised_research_tool_runs_through_the_real_mcp_transport() {
     let assessment = request(
         &root,
         "tools/call",
-        json!({"name":"research.assess", "arguments":{"id":"H001", "expected_blob":hypothesis["git_blob"], "research":"R001", "revision":1, "verdict":"inconclusive", "strength":"anecdote"}}),
+        json!({
+            "name":"research.assess",
+            "arguments":{
+                "id":"H001", "expected_blob":hypothesis["git_blob"], "research":"R001",
+                "revision":1, "verdict":"inconclusive", "strength":"anecdote"
+            }
+        }),
     );
     assert_eq!(assessment["isError"], true, "{assessment}");
     assert!(

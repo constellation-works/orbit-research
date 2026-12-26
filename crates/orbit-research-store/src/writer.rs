@@ -1,25 +1,27 @@
 //! Serialized primary-mode writes with durable intents shared by allocation,
 //! revision and assessment, plus the mode every write runs in.
-use crate::{
-    Error, Result,
-    corpus::Corpus,
-    edit::{self, Assessment, Edit},
-    record,
-    worktree::WorktreeWrite,
-};
+
+mod commit;
+
 use fs2::FileExt;
-pub use orbit_research_common::Reservation;
 use orbit_research_common::{Record, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{
-    fs::{self, File, OpenOptions},
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::fs;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
-mod commit;
+use crate::corpus::Corpus;
+use crate::edit::{Assessment, Edit};
+use crate::worktree::WorktreeWrite;
+use crate::{Error, Result, edit, record};
+
+pub use orbit_research_common::Reservation;
+
+/// Dirty paths listed in a refusal before `+N more`.
+const DIRTY_PATH_LIMIT: usize = 10;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct WriteFile {
@@ -40,6 +42,39 @@ struct ReservationIntent {
     /// Older creation intents have only path/text. Upgrade them in memory on read.
     #[serde(default)]
     files: Vec<WriteFile>,
+}
+
+impl ReservationIntent {
+    fn normalize_paths(&mut self) {
+        self.path = self.path.replace('\\', "/");
+        for file in &mut self.files {
+            file.path = file.path.replace('\\', "/");
+        }
+        if let Some(reservation) = &mut self.reservation {
+            reservation.path = reservation.path.replace('\\', "/");
+        }
+    }
+
+    fn upgrade_files(&mut self) {
+        if !self.files.is_empty() {
+            return;
+        }
+        self.files.push(WriteFile {
+            path: self.path.clone(),
+            text: self.text.clone(),
+            before: None,
+        });
+        if self.id.starts_with('R')
+            && let Some((parent, _)) = self.path.rsplit_once('/')
+        {
+            self.files.push(WriteFile {
+                // Intent paths are Git paths, including on Windows.
+                path: format!("{parent}/data/manifest.json"),
+                text: "{\"inputs\":[]}\n".into(),
+                before: None,
+            });
+        }
+    }
 }
 
 /// Where a write runs, detected from the checkout's Git directories.
@@ -71,13 +106,242 @@ pub enum WriteOutcome {
     Worktree(WorktreeWrite),
 }
 
-/// Dirty paths listed in a refusal before `+N more`.
-const DIRTY_PATH_LIMIT: usize = 10;
-
 struct Writer<'a> {
     corpus: &'a Corpus,
     state: PathBuf,
     _lock: File,
+}
+
+impl<'a> Writer<'a> {
+    fn open(corpus: &'a Corpus) -> Result<Self> {
+        let (own, common) = corpus.git_dirs()?;
+        if own != common {
+            return Err(Error::Refused(
+                "ID allocation and commits require the primary integration checkout; this linked \
+                    worktree is in worktree mode, which writes only its reserved research record \
+                    (reserve IDs before dispatching a worktree)"
+                    .into(),
+            ));
+        }
+        let state = common.join("orbit-research-writer");
+        fs::create_dir_all(&state)?;
+        let lock = exclusive_lock(&state.join("lock"))?;
+        corpus.require_open_schema()?;
+        Ok(Self {
+            corpus,
+            state,
+            _lock: lock,
+        })
+    }
+
+    fn require_clean(&self) -> Result<()> {
+        let status = self.checkout_status()?;
+        if status.is_empty() {
+            return Ok(());
+        }
+        let status = String::from_utf8_lossy(&status);
+        let dirty: Vec<&str> = status.lines().collect();
+        let mut message = format!(
+            "Write requires a clean corpus integration checkout; {} path{} with uncommitted changes in {}:",
+            dirty.len(),
+            if dirty.len() == 1 { "" } else { "s" },
+            self.corpus.root().display()
+        );
+        for line in dirty.iter().take(DIRTY_PATH_LIMIT) {
+            message.push_str("\n  ");
+            message.push_str(line);
+        }
+        if dirty.len() > DIRTY_PATH_LIMIT {
+            message.push_str(&format!("\n  +{} more", dirty.len() - DIRTY_PATH_LIMIT));
+        }
+        message.push_str("\nCommit, stash or remove them first, then retry.");
+        if dirty
+            .iter()
+            .any(|line| line.contains(".orbit-research-tmp"))
+        {
+            message.push_str(&format!(
+                " `.orbit-research-tmp/` is scratch left by an interrupted `accept`: delete it, and run `orbit-research workspace prepare-operations {}` so Git ignores it from now on.",
+                self.corpus.root().display()
+            ));
+        }
+        Err(Error::Invalid(message))
+    }
+
+    fn checkout_status(&self) -> Result<Vec<u8>> {
+        self.corpus
+            .git_bytes(&["status", "--porcelain", "--untracked-files=normal"])
+    }
+
+    fn load(&self, key: &str, request_digest: &str) -> Result<Option<ReservationIntent>> {
+        let path = self.intent_path(key);
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let mut intent: ReservationIntent = serde_json::from_slice(&bytes).map_err(|e| {
+            Error::Invalid(format!(
+                "Incomplete write intent at {}; preserve it for reconciliation: {e}",
+                path.display()
+            ))
+        })?;
+        if intent.request_digest != request_digest {
+            return Err(Error::Invalid(
+                "This request key was already used for different content; omit the request key to \
+                    let one be generated, or choose a new key (reuse a key only to retry the \
+                    identical request)"
+                    .into(),
+            ));
+        }
+        intent.normalize_paths();
+        intent.upgrade_files();
+        if intent.reservation.is_none() {
+            let head = self.corpus.git(&["rev-parse", "HEAD"])?;
+            if head != intent.parent
+                && self.checkout_status()?.is_empty()
+                && self.find_request_commit(key, &intent, &head)?.is_none()
+            {
+                self.discard_intent(key)?;
+                return Ok(None);
+            }
+        }
+        Ok(Some(intent))
+    }
+
+    fn intent_path(&self, key: &str) -> PathBuf {
+        self.state.join(format!("{key}.json"))
+    }
+
+    fn discard_intent(&self, key: &str) -> Result<()> {
+        fs::remove_file(self.intent_path(key))?;
+        #[cfg(unix)]
+        File::open(&self.state)?.sync_all()?;
+        Ok(())
+    }
+
+    fn save_new(&self, key: &str, intent: &ReservationIntent) -> Result<()> {
+        atomic_write(&self.intent_path(key), &serde_json::to_vec(intent)?, false)
+    }
+
+    /// Publish the receipt or replace an intent that [`Self::superseded`] identified.
+    fn replace(&self, key: &str, intent: &ReservationIntent) -> Result<()> {
+        atomic_write(&self.intent_path(key), &serde_json::to_vec(intent)?, true)
+    }
+
+    /// Whether a finished rewrite has stopped answering its key. A rewrite's
+    /// key covers the request and the blob it starts from, so the key comes
+    /// round again when the record returns to that blob (edited to B, then
+    /// back to A). The stored receipt then describes a write that was since
+    /// undone: the request is a new write, not a retry.
+    fn superseded(&self, intent: &ReservationIntent, expected_blob: &str) -> Result<bool> {
+        if intent.reservation.is_none()
+            || self.corpus.hash_bytes(intent.text.as_bytes())? == expected_blob
+        {
+            return Ok(false);
+        }
+        match fs::read(self.corpus.root().join(&intent.path)) {
+            Ok(current) => Ok(self.corpus.hash_bytes(&current)? == expected_blob),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn finish(&self, key: &str, mut intent: ReservationIntent) -> Result<Reservation> {
+        if let Some(receipt) = &intent.reservation {
+            self.verify_files(&intent, &receipt.commit)?;
+            return Ok(Reservation {
+                git_blob: self.corpus.hash_bytes(intent.text.as_bytes())?,
+                replayed: true,
+                ..receipt.clone()
+            });
+        }
+        let head = self.corpus.git(&["rev-parse", "HEAD"])?;
+        let replayed = head != intent.parent;
+        let commit = if replayed {
+            self.recover_commit(key, &intent, &head)?
+        } else {
+            self.apply_files(&intent)?;
+            self.corpus.snapshot()?;
+            self.commit(key, &intent)?
+        };
+        self.verify_files(&intent, &commit)?;
+        let reservation = Reservation {
+            id: intent.id.clone(),
+            path: intent.path.clone(),
+            changed: commit != intent.parent,
+            commit,
+            request_digest: intent.request_digest.clone(),
+            git_blob: self.corpus.hash_bytes(intent.text.as_bytes())?,
+            replayed,
+        };
+        intent.reservation = Some(reservation.clone());
+        self.replace(key, &intent)?;
+        Ok(reservation)
+    }
+
+    fn apply_files(&self, intent: &ReservationIntent) -> Result<()> {
+        // Check every destination before changing any of them; retries never
+        // overwrite differing bytes.
+        for file in &intent.files {
+            self.check_file(file)?;
+        }
+        for file in &intent.files {
+            let path = self.corpus.root().join(&file.path);
+            let parent = path
+                .parent()
+                .ok_or_else(|| Error::Invalid("Invalid write path".into()))?;
+            safe_create_dirs(self.corpus.root(), parent)?;
+            self.check_file(file)?;
+            if fs::read(&path).ok().as_deref() == Some(file.text.as_bytes()) {
+                continue;
+            }
+            atomic_write(&path, file.text.as_bytes(), file.before.is_some())?;
+        }
+        if intent.id.starts_with('R') {
+            let parent = self
+                .corpus
+                .root()
+                .join(&intent.path)
+                .parent()
+                .ok_or_else(|| Error::Invalid("Invalid research path".into()))?
+                .to_owned();
+            for dir in ["code", "artifacts"] {
+                safe_create_dirs(self.corpus.root(), &parent.join(dir))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_file(&self, file: &WriteFile) -> Result<()> {
+        refuse_unsafe_path(self.corpus.root(), &file.path)?;
+        let path = self.corpus.root().join(&file.path);
+        match fs::read(&path) {
+            Ok(bytes)
+                if bytes == file.text.as_bytes()
+                    || file.before.as_ref().is_some_and(|s| bytes == s.as_bytes()) =>
+            {
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && file.before.is_none() => Ok(()),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Err(Error::Conflict(format!(
+                "Write path {} has conflicting edits; preserve intent for reconciliation",
+                file.path
+            ))),
+        }
+    }
+
+    fn verify_files(&self, intent: &ReservationIntent, commit: &str) -> Result<()> {
+        for file in &intent.files {
+            if self.corpus.committed_bytes(commit, &file.path)? != file.text.as_bytes() {
+                return Err(Error::Invalid(format!(
+                    "Committed reservation content differs: {}",
+                    file.path
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Corpus {
@@ -93,7 +357,9 @@ impl Corpus {
     ) -> Result<Reservation> {
         if request_key.is_empty() || request_key.len() > 256 {
             return Err(Error::InvalidInput(
-                "The request key must be 1-256 bytes long; use a short, non-empty identifier of your own and reuse it only to retry the same request".into(),
+                "The request key must be 1-256 bytes long; use a short, non-empty identifier of \
+                    your own and reuse it only to retry the same request"
+                    .into(),
             ));
         }
         if !matches!(kind, "Q" | "H" | "T" | "R") {
@@ -235,7 +501,9 @@ impl Corpus {
             |_, record| {
                 if record.kind == "R" {
                     return Err(Error::Refused(
-                        "Research results are written by their run in worktree mode; primary-mode revise covers Q, H and T".into(),
+                        "Research results are written by their run in worktree mode; primary-mode \
+                            revise covers Q, H and T"
+                            .into(),
                     ));
                 }
                 edit::revise(&self.contract, record, edit, &record::utc_date()?)
@@ -347,264 +615,6 @@ impl Corpus {
             }
         };
         writer.finish(&key, intent)
-    }
-}
-
-impl ReservationIntent {
-    fn normalize_paths(&mut self) {
-        self.path = self.path.replace('\\', "/");
-        for file in &mut self.files {
-            file.path = file.path.replace('\\', "/");
-        }
-        if let Some(reservation) = &mut self.reservation {
-            reservation.path = reservation.path.replace('\\', "/");
-        }
-    }
-
-    fn upgrade_files(&mut self) {
-        if !self.files.is_empty() {
-            return;
-        }
-        self.files.push(WriteFile {
-            path: self.path.clone(),
-            text: self.text.clone(),
-            before: None,
-        });
-        if self.id.starts_with('R')
-            && let Some((parent, _)) = self.path.rsplit_once('/')
-        {
-            self.files.push(WriteFile {
-                // Intent paths are Git paths, including on Windows.
-                path: format!("{parent}/data/manifest.json"),
-                text: "{\"inputs\":[]}\n".into(),
-                before: None,
-            });
-        }
-    }
-}
-
-impl<'a> Writer<'a> {
-    fn open(corpus: &'a Corpus) -> Result<Self> {
-        let (own, common) = corpus.git_dirs()?;
-        if own != common {
-            return Err(Error::Refused(
-                "ID allocation and commits require the primary integration checkout; this linked worktree is in worktree mode, which writes only its reserved research record (reserve IDs before dispatching a worktree)".into(),
-            ));
-        }
-        let state = common.join("orbit-research-writer");
-        fs::create_dir_all(&state)?;
-        let lock = exclusive_lock(&state.join("lock"))?;
-        corpus.require_open_schema()?;
-        Ok(Self {
-            corpus,
-            state,
-            _lock: lock,
-        })
-    }
-
-    fn require_clean(&self) -> Result<()> {
-        let status = self.checkout_status()?;
-        if status.is_empty() {
-            return Ok(());
-        }
-        let status = String::from_utf8_lossy(&status);
-        let dirty: Vec<&str> = status.lines().collect();
-        let mut message = format!(
-            "Write requires a clean corpus integration checkout; {} path{} with uncommitted changes in {}:",
-            dirty.len(),
-            if dirty.len() == 1 { "" } else { "s" },
-            self.corpus.root().display()
-        );
-        for line in dirty.iter().take(DIRTY_PATH_LIMIT) {
-            message.push_str("\n  ");
-            message.push_str(line);
-        }
-        if dirty.len() > DIRTY_PATH_LIMIT {
-            message.push_str(&format!("\n  +{} more", dirty.len() - DIRTY_PATH_LIMIT));
-        }
-        message.push_str("\nCommit, stash or remove them first, then retry.");
-        if dirty
-            .iter()
-            .any(|line| line.contains(".orbit-research-tmp"))
-        {
-            message.push_str(&format!(
-                " `.orbit-research-tmp/` is scratch left by an interrupted `accept`: delete it, and run `orbit-research workspace prepare-operations {}` so Git ignores it from now on.",
-                self.corpus.root().display()
-            ));
-        }
-        Err(Error::Invalid(message))
-    }
-
-    fn checkout_status(&self) -> Result<Vec<u8>> {
-        self.corpus
-            .git_bytes(&["status", "--porcelain", "--untracked-files=normal"])
-    }
-
-    fn load(&self, key: &str, request_digest: &str) -> Result<Option<ReservationIntent>> {
-        let path = self.intent_path(key);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
-        let mut intent: ReservationIntent = serde_json::from_slice(&bytes).map_err(|e| {
-            Error::Invalid(format!(
-                "Incomplete write intent at {}; preserve it for reconciliation: {e}",
-                path.display()
-            ))
-        })?;
-        if intent.request_digest != request_digest {
-            return Err(Error::Invalid(
-                "This request key was already used for different content; omit the request key to let one be generated, or choose a new key (reuse a key only to retry the identical request)".into(),
-            ));
-        }
-        intent.normalize_paths();
-        intent.upgrade_files();
-        if intent.reservation.is_none() {
-            let head = self.corpus.git(&["rev-parse", "HEAD"])?;
-            if head != intent.parent
-                && self.checkout_status()?.is_empty()
-                && self.find_request_commit(key, &intent, &head)?.is_none()
-            {
-                self.discard_intent(key)?;
-                return Ok(None);
-            }
-        }
-        Ok(Some(intent))
-    }
-
-    fn intent_path(&self, key: &str) -> PathBuf {
-        self.state.join(format!("{key}.json"))
-    }
-
-    fn discard_intent(&self, key: &str) -> Result<()> {
-        fs::remove_file(self.intent_path(key))?;
-        #[cfg(unix)]
-        File::open(&self.state)?.sync_all()?;
-        Ok(())
-    }
-
-    fn save_new(&self, key: &str, intent: &ReservationIntent) -> Result<()> {
-        atomic_write(&self.intent_path(key), &serde_json::to_vec(intent)?, false)
-    }
-
-    /// Publish the receipt or replace an intent that [`Self::superseded`] identified.
-    fn replace(&self, key: &str, intent: &ReservationIntent) -> Result<()> {
-        atomic_write(&self.intent_path(key), &serde_json::to_vec(intent)?, true)
-    }
-
-    /// Whether a finished rewrite has stopped answering its key. A rewrite's
-    /// key covers the request and the blob it starts from, so the key comes
-    /// round again when the record returns to that blob (edited to B, then
-    /// back to A). The stored receipt then describes a write that was since
-    /// undone: the request is a new write, not a retry.
-    fn superseded(&self, intent: &ReservationIntent, expected_blob: &str) -> Result<bool> {
-        if intent.reservation.is_none()
-            || self.corpus.hash_bytes(intent.text.as_bytes())? == expected_blob
-        {
-            return Ok(false);
-        }
-        match fs::read(self.corpus.root().join(&intent.path)) {
-            Ok(current) => Ok(self.corpus.hash_bytes(&current)? == expected_blob),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    fn finish(&self, key: &str, mut intent: ReservationIntent) -> Result<Reservation> {
-        if let Some(receipt) = &intent.reservation {
-            self.verify_files(&intent, &receipt.commit)?;
-            return Ok(Reservation {
-                git_blob: self.corpus.hash_bytes(intent.text.as_bytes())?,
-                replayed: true,
-                ..receipt.clone()
-            });
-        }
-        let head = self.corpus.git(&["rev-parse", "HEAD"])?;
-        let replayed = head != intent.parent;
-        let commit = if replayed {
-            self.recover_commit(key, &intent, &head)?
-        } else {
-            self.apply_files(&intent)?;
-            self.corpus.snapshot()?;
-            self.commit(key, &intent)?
-        };
-        self.verify_files(&intent, &commit)?;
-        let reservation = Reservation {
-            id: intent.id.clone(),
-            path: intent.path.clone(),
-            changed: commit != intent.parent,
-            commit,
-            request_digest: intent.request_digest.clone(),
-            git_blob: self.corpus.hash_bytes(intent.text.as_bytes())?,
-            replayed,
-        };
-        intent.reservation = Some(reservation.clone());
-        self.replace(key, &intent)?;
-        Ok(reservation)
-    }
-
-    fn apply_files(&self, intent: &ReservationIntent) -> Result<()> {
-        // Check every destination before changing any of them; retries never overwrite differing bytes.
-        for file in &intent.files {
-            self.check_file(file)?;
-        }
-        for file in &intent.files {
-            let path = self.corpus.root().join(&file.path);
-            let parent = path
-                .parent()
-                .ok_or_else(|| Error::Invalid("Invalid write path".into()))?;
-            safe_create_dirs(self.corpus.root(), parent)?;
-            self.check_file(file)?;
-            if fs::read(&path).ok().as_deref() == Some(file.text.as_bytes()) {
-                continue;
-            }
-            atomic_write(&path, file.text.as_bytes(), file.before.is_some())?;
-        }
-        if intent.id.starts_with('R') {
-            let parent = self
-                .corpus
-                .root()
-                .join(&intent.path)
-                .parent()
-                .ok_or_else(|| Error::Invalid("Invalid research path".into()))?
-                .to_owned();
-            for dir in ["code", "artifacts"] {
-                safe_create_dirs(self.corpus.root(), &parent.join(dir))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn check_file(&self, file: &WriteFile) -> Result<()> {
-        refuse_unsafe_path(self.corpus.root(), &file.path)?;
-        let path = self.corpus.root().join(&file.path);
-        match fs::read(&path) {
-            Ok(bytes)
-                if bytes == file.text.as_bytes()
-                    || file.before.as_ref().is_some_and(|s| bytes == s.as_bytes()) =>
-            {
-                Ok(())
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && file.before.is_none() => Ok(()),
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-            _ => Err(Error::Conflict(format!(
-                "Write path {} has conflicting edits; preserve intent for reconciliation",
-                file.path
-            ))),
-        }
-    }
-
-    fn verify_files(&self, intent: &ReservationIntent, commit: &str) -> Result<()> {
-        for file in &intent.files {
-            if self.corpus.committed_bytes(commit, &file.path)? != file.text.as_bytes() {
-                return Err(Error::Invalid(format!(
-                    "Committed reservation content differs: {}",
-                    file.path
-                )));
-            }
-        }
-        Ok(())
     }
 }
 

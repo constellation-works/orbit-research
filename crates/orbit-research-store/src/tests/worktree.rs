@@ -1,13 +1,13 @@
-use super::writer::{fixture, git};
-use crate::{
-    Error,
-    corpus::Corpus,
-    edit::{Assessment, Edit, OrbitLink},
-    writer::{WriteMode, WriteOutcome},
-};
 use serde_json::json;
-use std::{fs, path::PathBuf};
+use std::fs;
+use std::path::PathBuf;
 use tempfile::TempDir;
+
+use super::writer::{fixture, git};
+use crate::Error;
+use crate::corpus::Corpus;
+use crate::edit::{Assessment, Edit, OrbitLink};
+use crate::writer::{WriteMode, WriteOutcome};
 
 /// A primary corpus with Q001 and two reserved R stubs, plus a linked run worktree.
 pub(super) struct Run {
@@ -67,7 +67,11 @@ pub(super) fn blob(corpus: &Corpus, id: &str) -> String {
 
 pub(super) fn result() -> Edit {
     Edit {
-        body: Some("## Question\n\nWhy?\n\n## Method\n\nRan it.\n\n## Result\n\nControls failed.\n\n## Limitations\n\nOne run.\n\n## Next\n\nRepeat.".into()),
+        body: Some(
+            "## Question\n\nWhy?\n\n## Method\n\nRan it.\n\n## Result\n\nControls failed.\
+            \n\n## Limitations\n\nOne run.\n\n## Next\n\nRepeat."
+                .into(),
+        ),
         status: Some("done".into()),
         orbit: Some(OrbitLink {
             task: Some("task-1".into()),

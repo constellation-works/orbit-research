@@ -4,6 +4,7 @@
 //! entry, rather than a handwritten JSON schema". A schema file that drifts
 //! from `Operation::definition()` would let the plugin manifest silently
 //! diverge from what Core actually accepts.
+
 use orbit_research_core::application::Operation;
 use serde_json::Value;
 use std::fs;

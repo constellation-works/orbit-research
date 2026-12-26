@@ -1,8 +1,19 @@
+use orbit_research_core::Error;
 use std::io::{self, Write};
 
-use orbit_research_core::Error;
+use crate::{ProtocolWriter, is_stdout_broken_pipe};
 
-use super::super::{ProtocolWriter, is_stdout_broken_pipe};
+struct ClosedPipe;
+
+impl Write for ClosedPipe {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+}
 
 #[test]
 fn only_observed_stdout_broken_pipes_are_quiet() {
@@ -15,18 +26,6 @@ fn only_observed_stdout_broken_pipes_are_quiet() {
         &Error::Invalid("Broken pipe".into()),
         true
     ));
-}
-
-struct ClosedPipe;
-
-impl Write for ClosedPipe {
-    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-        Err(io::ErrorKind::BrokenPipe.into())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Err(io::ErrorKind::BrokenPipe.into())
-    }
 }
 
 #[test]

@@ -1,9 +1,11 @@
-use crate::{Error, Result, corpus::Corpus};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
-
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use crate::corpus::Corpus;
+use crate::{Error, Result};
 
 /// Existing corpora are validated, never rewritten. New corpora are plain Git repos.
 pub fn init(path: &Path) -> Result<Value> {

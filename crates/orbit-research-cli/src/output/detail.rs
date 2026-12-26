@@ -1,5 +1,6 @@
 //! Human-readable `key: value` rendering for single results (a record, a task
 //! draft, a write receipt, correlations). Machine formats never pass through here.
+
 use serde_json::{Map, Value};
 use std::io::{self, Write};
 

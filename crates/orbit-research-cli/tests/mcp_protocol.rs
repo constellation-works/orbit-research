@@ -1,7 +1,6 @@
+use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
-
-use serde_json::{Value, json};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_orbit-research");
 
@@ -73,11 +72,25 @@ fn malformed_envelopes_and_tool_arguments_are_protocol_errors() {
         json!({"jsonrpc":"2.0", "id":1, "method":"initialize"}),
         json!({"jsonrpc":"2.0", "id":2, "method":"ping", "params":4}),
         json!({"jsonrpc":"2.0", "id":3, "method":"tools/list", "params":[]}),
-        json!({"jsonrpc":"2.0", "id":4, "method":"tools/call", "params":{"name":"research.list", "arguments":[]}}),
-        json!({"jsonrpc":"2.0", "id":5, "method":"tools/call", "params":{"name":"research.missing"}}),
-        json!({"jsonrpc":"2.0", "id":6, "method":"tools/call", "params":{"name":"research.show", "arguments":{"id":"malformed"}}}),
-        json!({"jsonrpc":"2.0", "id":7, "method":"tools/call", "params":{"name":"research.list", "arguments":{"corpus":"/outside"}}}),
-        json!({"jsonrpc":"2.0", "id":8, "method":"tools/call", "params":{"name":"research.show", "arguments":{"id":"Q999"}}}),
+        json!({
+            "jsonrpc":"2.0", "id":4, "method":"tools/call",
+            "params":{"name":"research.list", "arguments":[]}
+        }),
+        json!({
+            "jsonrpc":"2.0", "id":5, "method":"tools/call", "params":{"name":"research.missing"}
+        }),
+        json!({
+            "jsonrpc":"2.0", "id":6, "method":"tools/call",
+            "params":{"name":"research.show", "arguments":{"id":"malformed"}}
+        }),
+        json!({
+            "jsonrpc":"2.0", "id":7, "method":"tools/call",
+            "params":{"name":"research.list", "arguments":{"corpus":"/outside"}}
+        }),
+        json!({
+            "jsonrpc":"2.0", "id":8, "method":"tools/call",
+            "params":{"name":"research.show", "arguments":{"id":"Q999"}}
+        }),
         json!({"jsonrpc":"2.0", "id":9, "method":"ping"}),
     ]);
     assert_eq!(responses.len(), 9, "{responses:?}");

@@ -6,7 +6,9 @@ use super::detail::is_bidi_control;
 use super::sink::{Mode, OutputSink};
 
 const HEADERS: [&str; 6] = ["ID", "KIND", "STATUS", "TITLE", "TAGS", "PATH"];
+
 const FLEXIBLE: [usize; 3] = [3, 4, 5];
+
 const MIN_FLEX_WIDTH: usize = 8;
 
 pub(crate) fn render_records(

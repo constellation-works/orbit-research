@@ -1,10 +1,11 @@
 //! Process-scoped state shared by all application transports.
-use crate::{Reservation, Result, Snapshot, application::acceptance::AcceptanceLookup};
-use orbit_research_store::{
-    corpus::Corpus,
-    delivery::{DeliveryReport, Expected},
-};
+
+use orbit_research_store::corpus::Corpus;
+use orbit_research_store::delivery::{DeliveryReport, Expected};
 use std::path::Path;
+
+use crate::application::acceptance::AcceptanceLookup;
+use crate::{Reservation, Result, Snapshot};
 
 pub struct Application {
     pub(crate) corpus: Research,
@@ -12,15 +13,15 @@ pub struct Application {
 }
 
 impl Application {
-    /// The sandboxed plugin must use state prepared outside Git metadata.
-    pub fn require_prepared_operations(&self) -> Result<()> {
-        self.corpus.store.require_prepared_operations()
-    }
-
     /// Replace the acceptance lookup `assess` consults.
     pub fn with_acceptance(mut self, lookup: impl AcceptanceLookup + 'static) -> Self {
         self.acceptance = Box::new(lookup);
         self
+    }
+
+    /// The sandboxed plugin must use state prepared outside Git metadata.
+    pub fn require_prepared_operations(&self) -> Result<()> {
+        self.corpus.store.require_prepared_operations()
     }
 }
 

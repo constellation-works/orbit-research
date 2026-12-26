@@ -1,13 +1,14 @@
 //! Record edit policy and whole-corpus checks shared by both writer modes.
 //! Nothing here reads Git or the clock: callers pass records, bytes and dates.
-use crate::{
-    Error, Result, record,
-    validation::{Contract, validate_records},
-};
+
 use orbit_research_common::Record;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::Path};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use crate::validation::{Contract, validate_records};
+use crate::{Error, Result, record};
 
 /// Requested changes to an existing record. `None` keeps the current value.
 #[derive(Debug, Clone, Default, Serialize)]

@@ -1,11 +1,10 @@
 //! Research command argument projection.
 
+use orbit_research_core::application::Operation;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
-
 use crate::parse::{ModeArg, PlanShape, ResearchOperation, WriterMode};
-use orbit_research_core::application::Operation;
 
 /// Convert parsed CLI arguments into the Core operation boundary.
 ///
@@ -155,16 +154,18 @@ pub(crate) fn prepare(operation: ResearchOperation) -> Result<(PathBuf, Operatio
                 PlanShape::Investigation => json!({
                     "shape": "investigation",
                     "research_id": research_id,
-                    "objective": objective
-                        .ok_or_else(|| "--objective is required for --shape investigation".to_owned())?,
+                    "objective": objective.ok_or_else(|| {
+                        "--objective is required for --shape investigation".to_owned()
+                    })?,
                 }),
                 PlanShape::Contribution => json!({
                     "shape": "contribution",
                     "research_id": research_id,
                     "unit": unit
                         .ok_or_else(|| "--unit is required for --shape contribution".to_owned())?,
-                    "objective": objective
-                        .ok_or_else(|| "--objective is required for --shape contribution".to_owned())?,
+                    "objective": objective.ok_or_else(|| {
+                        "--objective is required for --shape contribution".to_owned()
+                    })?,
                 }),
                 PlanShape::Synthesis => json!({
                     "shape": "synthesis",

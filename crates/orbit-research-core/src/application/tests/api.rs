@@ -1,89 +1,14 @@
-use super::super::{
-    Operation,
-    acceptance::{Acceptance, AcceptanceLookup},
-};
-use crate::{AcceptanceFailure, Application, Error, Result};
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use tempfile::TempDir;
 
+use crate::application::Operation;
+use crate::application::acceptance::{Acceptance, AcceptanceLookup};
+use crate::{AcceptanceFailure, Application, Error, Result};
+
 const SCHEMA: &[u8] = include_bytes!("../../../tests/fixtures/schema.json");
-
-fn git(root: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .output()
-        .expect("git should be installed");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_owned()
-}
-
-/// A hypothesis and a delivered negative result: the run succeeded, its controls failed.
-fn negative_result_corpus() -> TempDir {
-    negative_result_corpus_with("orbit: {task: task-1, run: run-1}\n")
-}
-
-fn negative_result_corpus_with(orbit: &str) -> TempDir {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let root = temp.path().join("corpus");
-    fs::create_dir_all(root.join("_scripts")).expect("corpus dir");
-    fs::write(root.join("_scripts/schema.json"), SCHEMA).expect("schema");
-    for directory in ["questions", "hypotheses", "theories", "research"] {
-        fs::create_dir(root.join(directory)).expect("kind dir");
-        fs::write(root.join(directory).join(".gitkeep"), "").expect("keep");
-    }
-    git(&root, &["init", "-q"]);
-    git(&root, &["config", "user.email", "tests@example.invalid"]);
-    git(&root, &["config", "user.name", "Core tests"]);
-    fs::write(
-        root.join("hypotheses/H001-claim.md"),
-        "---\nid: H001\ntitle: Claim\nstatus: open\ntags: []\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nrevision: 1\nassessments: []\n---\n\n## The claim\n\nThe effect exists.\n",
-    )
-    .expect("hypothesis");
-    let research = root.join("research/R001-negative");
-    fs::create_dir_all(research.join("data")).expect("research dir");
-    fs::write(
-        research.join("README.md"),
-        format!("---\nid: R001\ntitle: Negative\nstatus: done\ntags: []\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\ntests: [H001]\n{orbit}---\n\n## Question\n\nDoes it exist?\n\n## Method\n\nOne run with positive and negative controls.\n\n## Result\n\nThe run completed successfully, but both controls failed.\n\n## Limitations\n\nNo usable signal.\n\n## Next\n\nFix the controls.\n"),
-    )
-    .expect("research");
-    fs::write(research.join("data/manifest.json"), "{\"inputs\":[]}\n").expect("manifest");
-    git(&root, &["add", "."]);
-    git(&root, &["commit", "-q", "-m", "negative result"]);
-    temp
-}
-
-fn root(temp: &TempDir) -> std::path::PathBuf {
-    temp.path().join("corpus")
-}
-
-/// The accepted README's blob, as `accept` stores it: the R README at HEAD.
-fn readme_blob(temp: &TempDir) -> String {
-    git(
-        &root(temp),
-        &["rev-parse", "HEAD:research/R001-negative/README.md"],
-    )
-}
-
-fn acceptance(research: &str, blob: &str) -> Acceptance {
-    Acceptance {
-        research_id: research.into(),
-        commit: "0".repeat(40),
-        blob: blob.into(),
-        run_id: "run-1".into(),
-        artifact_digests: Default::default(),
-        declared_input_digests: None,
-        unverified_inputs: None,
-    }
-}
 
 /// Fixture lookup answering with a fixed result and recording each query.
 struct Lookup {
@@ -131,6 +56,88 @@ impl AcceptanceLookup for FromStoredArtifact {
         let acceptance: Acceptance =
             serde_json::from_value(self.0.clone()).expect("valid research-acceptance.json");
         Ok((acceptance.research_id == research_id).then_some(acceptance))
+    }
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("git should be installed");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// A hypothesis and a delivered negative result: the run succeeded, its controls failed.
+fn negative_result_corpus() -> TempDir {
+    negative_result_corpus_with("orbit: {task: task-1, run: run-1}\n")
+}
+
+fn negative_result_corpus_with(orbit: &str) -> TempDir {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().join("corpus");
+    fs::create_dir_all(root.join("_scripts")).expect("corpus dir");
+    fs::write(root.join("_scripts/schema.json"), SCHEMA).expect("schema");
+    for directory in ["questions", "hypotheses", "theories", "research"] {
+        fs::create_dir(root.join(directory)).expect("kind dir");
+        fs::write(root.join(directory).join(".gitkeep"), "").expect("keep");
+    }
+    git(&root, &["init", "-q"]);
+    git(&root, &["config", "user.email", "tests@example.invalid"]);
+    git(&root, &["config", "user.name", "Core tests"]);
+    fs::write(
+        root.join("hypotheses/H001-claim.md"),
+        "---\nid: H001\ntitle: Claim\nstatus: open\ntags: []\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\nrevision: 1\nassessments: []\n---\n\n## The claim\n\nThe effect exists.\n",
+    )
+    .expect("hypothesis");
+    let research = root.join("research/R001-negative");
+    fs::create_dir_all(research.join("data")).expect("research dir");
+    fs::write(
+        research.join("README.md"),
+        format!(
+            "---\nid: R001\ntitle: Negative\nstatus: done\ntags: []\nderived_from: []\n\
+            created: 2026-01-01\nupdated: 2026-01-01\ntests: [H001]\n{orbit}---\n\n## Question\n\n\
+            Does it exist?\n\n## Method\n\nOne run with positive and negative controls.\n\n## \
+            Result\n\nThe run completed successfully, but both controls failed.\n\n## Limitations\
+            \n\nNo usable signal.\n\n## Next\n\nFix the controls.\n"
+        ),
+    )
+    .expect("research");
+    fs::write(research.join("data/manifest.json"), "{\"inputs\":[]}\n").expect("manifest");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "negative result"]);
+    temp
+}
+
+fn root(temp: &TempDir) -> std::path::PathBuf {
+    temp.path().join("corpus")
+}
+
+/// The accepted README's blob, as `accept` stores it: the R README at HEAD.
+fn readme_blob(temp: &TempDir) -> String {
+    git(
+        &root(temp),
+        &["rev-parse", "HEAD:research/R001-negative/README.md"],
+    )
+}
+
+fn acceptance(research: &str, blob: &str) -> Acceptance {
+    Acceptance {
+        research_id: research.into(),
+        commit: "0".repeat(40),
+        blob: blob.into(),
+        run_id: "run-1".into(),
+        artifact_digests: Default::default(),
+        declared_input_digests: None,
+        unverified_inputs: None,
     }
 }
 
@@ -361,7 +368,9 @@ fn revised_hypothesis_keeps_earlier_assessments_on_their_revision() {
 fn capture_needs_only_text_and_tags() {
     let temp = negative_result_corpus();
     let app = Application::local(&root(&temp)).expect("app");
-    let input = json!({"text": "Does the effect survive better controls?\nContext line.", "tags": ["inbox"]});
+    let input = json!({
+        "text": "Does the effect survive better controls?\nContext line.", "tags": ["inbox"]
+    });
     let captured = app
         .execute(Operation::Capture, input.clone())
         .expect("capture");
@@ -387,7 +396,10 @@ fn create_status_names_only_the_initial_status_and_mode_assertions_hold() {
     let reserve = |status: &str, mode: &str| {
         app.execute(
             Operation::Create,
-            json!({"request_key": format!("r-{status}-{mode}"), "kind": "R", "title": "Study", "status": status, "mode": mode}),
+            json!({
+                "request_key": format!("r-{status}-{mode}"), "kind": "R", "title": "Study",
+                "status": status, "mode": mode
+            }),
         )
     };
     let error =

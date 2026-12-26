@@ -1,4 +1,5 @@
 //! Resolve terminal policy once, before command execution.
+
 use clap::ValueEnum;
 use std::io::IsTerminal;
 
