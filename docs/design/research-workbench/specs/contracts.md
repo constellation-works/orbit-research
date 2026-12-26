@@ -1,7 +1,8 @@
 ---
 title: Canonical records and execution contracts
 owner: astra
-last_updated: 2026-12-05
+created_date: 2026-09-20
+updated_date: 2026-12-26
 status: Accepted
 type: design
 summary: Canonical records and execution contracts implementation contract.
@@ -17,6 +18,20 @@ tags: [research-workbench]
 > gate" below); `accept` is a plugin tool. See the
 > constellation `operations/research/orbit-research-plugin.md` spec. The
 > canonical corpus and writes/recovery sections are unaffected.
+
+<!-- contents: written by scripts/write-contents.py -->
+
+**Contents**
+
+- [Why This Exists](#why-this-exists)
+- [Canonical corpus](#canonical-corpus)
+- [Writes and recovery](#writes-and-recovery)
+- [Orbit backend](#orbit-backend)
+- [Result acceptance](#result-acceptance)
+- [Common operations](#common-operations)
+- [Delivery gate](#delivery-gate)
+
+<!-- contents end -->
 
 ## Why This Exists
 

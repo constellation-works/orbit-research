@@ -1,6 +1,10 @@
 ---
 type: pattern
-summary: "Newtype Wrapper"
+summary: "When to wrap a primitive in a type that validates it, and when not to."
+reader: an agent or developer choosing a type for a checked value
+question: when do I wrap a primitive in its own type?
+created_date: 2026-09-20
+updated_date: 2026-12-26
 last_validated: 2026-09-25
 ---
 # Newtype Wrapper

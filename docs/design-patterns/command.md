@@ -1,6 +1,10 @@
 ---
 type: pattern
-summary: "Command Pattern"
+summary: "How an operation is named, registered and dispatched, and the steps to add one."
+reader: an agent or developer adding an operation
+question: how does a call reach its operation, and what do I add for a new one?
+created_date: 2026-09-20
+updated_date: 2026-12-26
 last_validated: 2026-09-25
 ---
 # Command Pattern

@@ -1,6 +1,10 @@
 ---
 type: pattern
-summary: "RAII Guard Pattern"
+summary: "How to tie cleanup to a scope with a guard, and what the guard must get right."
+reader: an agent or developer writing code that must clean up on every exit
+question: how do I tie cleanup to a scope, and what must the guard get right?
+created_date: 2026-09-20
+updated_date: 2026-12-26
 last_validated: 2026-09-25
 ---
 # RAII Guard Pattern
