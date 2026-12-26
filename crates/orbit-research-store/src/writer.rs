@@ -88,8 +88,8 @@ pub enum WriteMode {
 }
 
 impl std::fmt::Display for WriteMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
             Self::Primary => "primary",
             Self::Worktree => "worktree",
         })
