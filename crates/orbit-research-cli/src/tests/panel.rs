@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 use crate::acceptance_cache;
-use crate::panels::{Limits, VERBS, serve, serve_with};
+use crate::panel::{Limits, VERBS, serve, serve_with};
 use crate::plugin::{
     OrbitCliTaskHost, TaskHost, TaskRef, TaskState, serve_plugin_tool_call_with_host,
 };
@@ -1253,7 +1253,7 @@ fn every_table_is_capped_with_a_last_row_that_says_how_many_are_left() {
     };
     // Open questions: 5 open.
     let questions: Vec<_> = (1..=5)
-        .map(|n| question(&format!("Q{n:03}"), "q", "Q", "open", "[]", "[]"))
+        .map(|number| question(&format!("Q{number:03}"), "q", "Q", "open", "[]", "[]"))
         .collect();
     let temp = corpus_with(&questions);
     let host = ArtifactHost::default();
@@ -1270,11 +1270,11 @@ fn every_table_is_capped_with_a_last_row_that_says_how_many_are_left() {
 
     // Hypotheses: 4 with one row each.
     let hypotheses: Vec<_> = (1..=4)
-        .map(|n| {
+        .map(|number| {
             (
-                format!("hypotheses/H{n:03}-h.md"),
+                format!("hypotheses/H{number:03}-h.md"),
                 format!(
-                    "---\nid: H{n:03}\nslug: h\ntitle: H\nstatus: open\ntags: []\n\
+                    "---\nid: H{number:03}\nslug: h\ntitle: H\nstatus: open\ntags: []\n\
                     derived_from: []\ncreated: 2026-09-03\nupdated: 2026-09-03\nrevision: 1\n\
                     assessments: []\n---\nBody.\n"
                 ),
@@ -1313,7 +1313,7 @@ fn every_table_is_capped_with_a_last_row_that_says_how_many_are_left() {
 #[test]
 fn the_default_cap_is_two_hundred_rows() {
     let questions: Vec<_> = (1..=205)
-        .map(|n| question(&format!("Q{n:03}"), "q", "Q", "open", "[]", "[]"))
+        .map(|number| question(&format!("Q{number:03}"), "q", "Q", "open", "[]", "[]"))
         .collect();
     let temp = corpus_with(&questions);
     let output = panel("open-questions", temp.path(), &ArtifactHost::default());

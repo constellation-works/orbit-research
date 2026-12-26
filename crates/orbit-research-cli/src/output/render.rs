@@ -71,9 +71,9 @@ impl From<String> for Invalid {
 fn shell_word(path: &Path) -> String {
     let text = path.display().to_string();
     let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-./~:+=@%,".contains(c));
+        && text.chars().all(|character| {
+            character.is_ascii_alphanumeric() || "_-./~:+=@%,".contains(character)
+        });
     if plain {
         text
     } else {

@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use super::Operation;
-use super::request::*;
+use super::request::{Assess, Capture, Create, Empty, Mode, Plan, Revise, ReviseQuestion, Show};
 use crate::{Error, Result};
 
 pub use crate::runtime::Application;
@@ -35,17 +35,13 @@ impl Application {
         request_key: &str,
         research_id: &str,
         context_files: Option<&[String]>,
-    ) -> Result<super::operations::LinkPreparation> {
+    ) -> Result<super::link::LinkPreparation> {
         self.corpus
             .link_intent(request_key, research_id, context_files)
     }
 
     /// Record the Orbit task adopted or created for a prior `link_intent`.
-    pub fn link_confirm(
-        &self,
-        request_key: &str,
-        task_id: &str,
-    ) -> Result<super::operations::Link> {
+    pub fn link_confirm(&self, request_key: &str, task_id: &str) -> Result<super::link::Link> {
         self.corpus.link_confirm(request_key, task_id)
     }
 }
@@ -58,10 +54,12 @@ struct ValidationSummary {
     tag_count: usize,
 }
 
+/// Run the named operation on the corpus at `root`.
 pub fn call(root: &Path, name: &str, input: Value) -> Result<Value> {
     Application::local(root)?.call(name, input)
 }
 
+/// The descriptors of every operation, as an MCP `tools/list` reply holds them.
 pub fn tools() -> Value {
     Value::Array(
         Operation::ALL

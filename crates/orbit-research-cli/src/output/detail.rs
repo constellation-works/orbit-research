@@ -189,19 +189,21 @@ fn scalar(value: &Value) -> String {
 /// The Unicode bidirectional embedding, override and isolate controls. They are
 /// not `char::is_control`, yet they reorder the text around them, so a record
 /// could make one line of output read as another.
-pub(super) fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+pub(super) fn is_bidi_control(character: char) -> bool {
+    matches!(character, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Escape control characters other than newline and tab, and bidirectional
 /// controls, so record text cannot drive or reorder the terminal.
 pub(super) fn safe_text(text: &str) -> String {
     text.chars()
-        .flat_map(|c| {
-            if (c.is_control() && c != '\n' && c != '\t') || is_bidi_control(c) {
-                c.escape_default().collect::<Vec<_>>()
+        .flat_map(|character| {
+            if (character.is_control() && character != '\n' && character != '\t')
+                || is_bidi_control(character)
+            {
+                character.escape_default().collect::<Vec<_>>()
             } else {
-                vec![c]
+                vec![character]
             }
         })
         .collect()

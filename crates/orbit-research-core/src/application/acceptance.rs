@@ -18,11 +18,13 @@ use crate::{Result, Snapshot};
 /// `accept` tool persists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acceptance {
+    /// The research record that was accepted.
     pub research_id: String,
     /// Published commit the result was validated at.
     pub commit: String,
     /// Git blob of the accepted research README at that commit.
     pub blob: String,
+    /// The Orbit run that delivered the result.
     pub run_id: String,
     /// sha256 of each locally-verified manifest input, by name.
     #[serde(default)]
@@ -66,6 +68,7 @@ impl Acceptance {
     }
 }
 
+/// Where `assess` finds the stored acceptance of a research result.
 pub trait AcceptanceLookup {
     /// The acceptance stored on `task` for `research_id`, if any. `task` is
     /// the record's own `orbit.task`. An implementation reports an unreachable

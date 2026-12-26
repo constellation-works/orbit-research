@@ -11,11 +11,15 @@ use crate::{Error, Research as Corpus, Result};
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskDraft {
+    /// The task title.
     #[schemars(length(min = 1))]
     pub title: String,
+    /// What the task asks for.
     #[schemars(length(min = 1))]
     pub description: String,
+    /// The conditions the finished work must meet.
     pub acceptance_criteria: Vec<String>,
+    /// The corpus paths the task owns.
     pub context_files: Vec<String>,
 }
 
@@ -23,11 +27,22 @@ pub struct TaskDraft {
 #[derive(Debug, Clone)]
 pub enum PlanShape {
     /// One task owns the complete investigation, including its result summary.
-    Investigation { objective: String },
+    Investigation {
+        /// What the work should find out or deliver.
+        objective: String,
+    },
     /// Parallel contributors own only their own code/artifact paths.
-    Contribution { unit: String, objective: String },
+    Contribution {
+        /// The name of the contributor's own part.
+        unit: String,
+        /// What the work should find out or deliver.
+        objective: String,
+    },
     /// Reconciles completed contributions into the shared summary.
-    Synthesis { units: Vec<String> },
+    Synthesis {
+        /// The completed contributions to reconcile.
+        units: Vec<String>,
+    },
 }
 
 impl Corpus {
@@ -169,7 +184,7 @@ pub(crate) fn find_research<'a>(
 ) -> Result<&'a Record> {
     const RESERVE: &str =
         "reserve one with `research create --kind R --status planned` and use the id it returns";
-    match records.iter().find(|r| r.id == research_id) {
+    match records.iter().find(|record| record.id == research_id) {
         Some(record) if record.kind == "R" => Ok(record),
         Some(record) => Err(Error::InvalidInput(format!(
             "{research_id} is a {} record, not a research item; {purpose} needs an R id, so {RESERVE}",
@@ -202,7 +217,7 @@ fn checked_unit(unit: &str) -> Result<()> {
         || unit.contains("--")
         || !unit
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     {
         return Err(Error::InvalidInput(format!(
             "Work unit \"{unit}\" is not a valid name; use lowercase letters, digits and single hyphens, at most 80 characters, like data-prep"
@@ -270,7 +285,7 @@ fn short_objective(objective: &str) -> String {
     let line = objective
         .lines()
         .map(str::trim)
-        .find(|l| !l.is_empty())
+        .find(|line| !line.is_empty())
         .unwrap_or_default();
     if line.chars().count() <= MAX {
         return line.to_owned();

@@ -1,3 +1,5 @@
+//! Work plans and links: which scope each shape owns and what planning refuses.
+
 use orbit_research_core::Research as Corpus;
 use orbit_research_core::work::PlanShape;
 use std::fs;

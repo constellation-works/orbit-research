@@ -1,3 +1,5 @@
+//! The application through its named operations: links, captures, checks and edits.
+
 use orbit_research_core::api::Application;
 use serde_json::{Value, json};
 use std::fs;
@@ -493,7 +495,9 @@ fn work_links_list_oldest_first_whatever_their_keys() {
     for (key, age) in [("zeta", 30), ("alpha", 20), ("mid", 10)] {
         for entry in fs::read_dir(&log).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "json")
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "json")
                 && fs::read_to_string(&path)
                     .unwrap()
                     .contains(&format!("\"request_key\": \"{key}\""))

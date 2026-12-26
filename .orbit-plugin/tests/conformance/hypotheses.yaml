@@ -1,7 +1,7 @@
 # Panel source. The conformance workspace is never a valid corpus, so this
 # pins the readable "no corpus" state the dashboard shows instead of an error
 # string. Real rows, the empty states of a valid corpus and the task callbacks
-# are covered by `cargo test -p orbit-research-cli` (src/tests/panels.rs) over
+# are covered by `cargo test -p orbit-research-cli` (src/tests/panel.rs) over
 # a real git-backed fixture.
 schemaVersion: 1
 kind: PluginTest

@@ -914,7 +914,12 @@ fn a_request_key_is_bound_to_the_scope_it_was_first_linked_with() {
     let entry = fs::read_dir(&log_dir)
         .expect("request log")
         .map(|entry| entry.expect("entry").path())
-        .find(|path| !before.contains(path) && path.extension().is_some_and(|e| e == "json"))
+        .find(|path| {
+            !before.contains(path)
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+        })
         .expect("the legacy key's log entry");
     let mut stored: Value =
         serde_json::from_slice(&fs::read(&entry).expect("entry")).expect("json");
@@ -1175,20 +1180,20 @@ fn validate_goldens_cover_each_failure_reason_and_the_valid_record() {
     case("valid", &|_| (), "run-1");
     case(
         "missing_section",
-        &|d| d.edit(README, "## Limitations\n\nOne run.\n\n", ""),
+        &|delivery| delivery.edit(README, "## Limitations\n\nOne run.\n\n", ""),
         "run-1",
     );
     case(
         "placeholder_section",
-        &|d| d.edit(README, "Ran it.", "Pending."),
+        &|delivery| delivery.edit(README, "Ran it.", "Pending."),
         "run-1",
     );
     case("wrong_run_id", &|_| (), "run-2");
     case(
         "tampered_artifact_digest",
-        &|d| {
+        &|delivery| {
             fs::write(
-                d.worktree.join("research/R001-study/data/input.csv"),
+                delivery.worktree.join("research/R001-study/data/input.csv"),
                 "a,b\n1,3\n",
             )
             .expect("tamper input");
@@ -1197,13 +1202,13 @@ fn validate_goldens_cover_each_failure_reason_and_the_valid_record() {
     );
     case(
         "dangling_lineage",
-        &|d| d.edit(README, "derived_from: []", "derived_from:\n- Q009"),
+        &|delivery| delivery.edit(README, "derived_from: []", "derived_from:\n- Q009"),
         "run-1",
     );
     case(
         "id_allocated_in_worktree",
-        &|d| {
-            let stray = d.worktree.join("research/R002-stray");
+        &|delivery| {
+            let stray = delivery.worktree.join("research/R002-stray");
             fs::create_dir_all(&stray).expect("stray directory");
             fs::write(
                 stray.join("README.md"),

@@ -8,7 +8,7 @@
 use orbit_research_core::api::Application;
 use orbit_research_core::application::Operation;
 use orbit_research_core::application::acceptance::Acceptance;
-use orbit_research_core::application::operations::check_request_key;
+use orbit_research_core::application::link::check_request_key;
 use orbit_research_core::delivery::{DeliveryReport, Expected};
 use orbit_research_core::{Error, Research, Result};
 use schemars::JsonSchema;
@@ -21,7 +21,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use crate::panels;
+use crate::panel;
 
 /// Bound the complete exec envelope, including host context, before parsing.
 const MAX_PLUGIN_REQUEST_BYTES: u64 = 1024 * 1024;
@@ -431,7 +431,9 @@ pub(crate) fn run_orbit_tool_limited(
                 String::from_utf8_lossy(bytes).lines().any(|line| {
                     serde_json::from_str::<Value>(line)
                         .ok()
-                        .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_owned))
+                        .and_then(|value| {
+                            value.get("code").and_then(Value::as_str).map(str::to_owned)
+                        })
                         .as_deref()
                         == Some("tool_not_found")
                 })
@@ -774,14 +776,14 @@ fn evidence_differences(stored: &Acceptance, candidate: &Acceptance) -> Vec<&'st
     if stored
         .declared_input_digests
         .as_ref()
-        .is_some_and(|v| Some(v) != candidate.declared_input_digests.as_ref())
+        .is_some_and(|value| Some(value) != candidate.declared_input_digests.as_ref())
     {
         differing.push("declared_input_digests");
     }
     if stored
         .unverified_inputs
         .as_ref()
-        .is_some_and(|v| Some(v) != candidate.unverified_inputs.as_ref())
+        .is_some_and(|value| Some(value) != candidate.unverified_inputs.as_ref())
     {
         differing.push("unverified_inputs");
     }
@@ -976,8 +978,8 @@ fn handle(request_bytes: &[u8], host: &dyn TaskHost) -> Value {
     if verb(tool) == "accept" {
         return accept_output(input, &workspace_root, host);
     }
-    if panels::is_panel_verb(verb(tool)) {
-        return panels::serve(verb(tool), input, &workspace_root, host);
+    if panel::is_panel_verb(verb(tool)) {
+        return panel::serve(verb(tool), input, &workspace_root, host);
     }
     let Some(operation) = operation_for_verb(verb(tool)) else {
         return error_envelope(

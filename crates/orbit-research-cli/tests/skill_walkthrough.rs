@@ -265,7 +265,7 @@ fn the_skills_loop_reaches_plan_and_link_as_written() {
     assert!(
         hypothesis["git_blob"]
             .as_str()
-            .is_some_and(|b| !b.is_empty())
+            .is_some_and(|blob| !blob.is_empty())
     );
     assert_eq!(hypothesis["metadata"]["revision"], 1);
     let result = show("R001");

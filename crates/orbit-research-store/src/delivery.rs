@@ -51,6 +51,7 @@ pub enum Reason {
 }
 
 impl Reason {
+    /// The code a report names this reason by.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ResearchUnbound => "research_unbound",
@@ -70,9 +71,12 @@ impl Reason {
     }
 }
 
+/// One thing that keeps a delivery from passing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
+    /// The kind of problem.
     pub reason: Reason,
+    /// The problem in words.
     pub message: String,
 }
 
@@ -80,8 +84,11 @@ pub struct Finding {
 /// explicitly; without it, a run worktree's writer binding does.
 #[derive(Debug, Clone, Copy)]
 pub struct Expected<'a> {
+    /// The record to check, when the caller names one.
     pub research_id: Option<&'a str>,
+    /// The Orbit task the record must name.
     pub task: &'a str,
+    /// The Orbit run the record must name.
     pub run: &'a str,
 }
 
@@ -90,11 +97,13 @@ pub struct Expected<'a> {
 pub struct DeliveryReport {
     /// The checked research record, when one was identified.
     pub research_id: Option<String>,
+    /// The checked record's file, relative to the corpus root.
     pub path: Option<String>,
     /// Git blob of the checked README bytes.
     pub blob: Option<String>,
     /// The checkout's HEAD commit.
     pub revision: String,
+    /// Everything that keeps the delivery from passing.
     pub findings: Vec<Finding>,
     /// Manifest inputs with a declared digest whose bytes are not in the
     /// checkout (data bytes are never committed), so were not verified.
@@ -109,6 +118,7 @@ pub struct DeliveryReport {
 }
 
 impl DeliveryReport {
+    /// Whether the delivery passes.
     pub fn valid(&self) -> bool {
         self.findings.is_empty()
     }
@@ -167,7 +177,11 @@ impl Corpus {
         let Some(id) = self.delivered_id(expected, report)? else {
             return Ok(());
         };
-        let Some(reserved) = head.records.iter().find(|r| r.id == id && r.kind == "R") else {
+        let Some(reserved) = head
+            .records
+            .iter()
+            .find(|record| record.id == id && record.kind == "R")
+        else {
             report.fail(
                 Reason::ResearchUnbound,
                 format!(
@@ -415,8 +429,10 @@ impl Corpus {
         entries: &[RecordEntry],
         report: &mut DeliveryReport,
     ) {
-        let committed: BTreeMap<&str, &Record> =
-            head.iter().map(|r| (r.path.as_str(), r)).collect();
+        let committed: BTreeMap<&str, &Record> = head
+            .iter()
+            .map(|record| (record.path.as_str(), record))
+            .collect();
         let mut clean = true;
         for entry in entries {
             if !committed.contains_key(entry.path.as_str()) {
@@ -448,7 +464,7 @@ impl Corpus {
                 return;
             }
         };
-        for current in records.values().filter(|r| r.id != record.id) {
+        for current in records.values().filter(|other| other.id != record.id) {
             if committed
                 .get(current.path.as_str())
                 .is_some_and(|before| before.content_sha256 != current.content_sha256)

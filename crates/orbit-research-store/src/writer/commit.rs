@@ -154,7 +154,9 @@ impl Writer<'_> {
         diff.extend(intent.files.iter().map(|file| file.path.as_str()));
         let staged = self.corpus.git_bytes(&diff)?;
         let mut paths = Vec::new();
-        let mut fields = staged.split(|&byte| byte == 0).filter(|s| !s.is_empty());
+        let mut fields = staged
+            .split(|&byte| byte == 0)
+            .filter(|field| !field.is_empty());
         while let Some(header) = fields.next() {
             let path = fields
                 .next()
@@ -220,7 +222,7 @@ impl Writer<'_> {
         let file = intent
             .files
             .iter()
-            .find(|f| f.path.as_bytes() == path)
+            .find(|file| file.path.as_bytes() == path)
             .ok_or_else(|| {
                 Error::Invalid("Unrelated staged changes appeared; refusing commit".into())
             })?;
@@ -228,7 +230,10 @@ impl Writer<'_> {
             .corpus
             .git_bytes(&["show", &format!(":{}", file.path)])?;
         if bytes != file.text.as_bytes()
-            && file.before.as_ref().is_none_or(|s| bytes != s.as_bytes())
+            && file
+                .before
+                .as_ref()
+                .is_none_or(|before| bytes != before.as_bytes())
         {
             return Err(Error::Conflict(format!(
                 "Staged path {} has conflicting edits; refusing commit",

@@ -1,3 +1,6 @@
+//! The `orbit-research` command: parse the arguments, run one operation of the
+//! application and render its result. `mcp` and `orbit-tool` speak their protocols.
+
 #![allow(clippy::print_stderr, clippy::print_stdout)]
 
 mod acceptance;
@@ -5,7 +8,7 @@ mod acceptance_cache;
 mod command;
 mod mcp;
 mod output;
-mod panels;
+mod panel;
 mod parse;
 mod plugin;
 #[cfg(test)]

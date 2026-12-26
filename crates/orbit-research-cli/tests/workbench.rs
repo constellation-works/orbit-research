@@ -1,3 +1,5 @@
+//! A local corpus end to end through the binary, with no backend configured.
+
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};

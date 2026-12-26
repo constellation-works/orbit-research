@@ -1,6 +1,6 @@
 mod acceptance;
 mod mcp;
-mod panels;
+mod panel;
 mod parse;
 mod plugin;
 mod protocol_output;

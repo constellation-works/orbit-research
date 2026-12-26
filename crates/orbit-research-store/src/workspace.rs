@@ -1,3 +1,5 @@
+//! Creates a corpus workspace, or validates the one that is already there.
+
 use serde_json::{Value, json};
 use std::fs;
 #[cfg(unix)]

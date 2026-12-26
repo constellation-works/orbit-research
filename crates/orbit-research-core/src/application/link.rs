@@ -13,9 +13,13 @@ use crate::{Error, Research as Corpus, Result};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
+    /// The caller's key; a retry with the same key finds this link again.
     pub request_key: String,
+    /// The tag that finds the Orbit task again when a create went unconfirmed.
     pub correlation_tag: String,
+    /// The research record the task works on.
     pub research_id: String,
+    /// The confirmed Orbit task; `None` while the outcome is uncertain.
     pub task_id: Option<String>,
     /// The task scope this request key was recorded with. Empty only in a link
     /// recorded before scopes were persisted, which always used the research
@@ -27,6 +31,7 @@ pub struct Link {
 /// The result of recording (or recalling) a link intent.
 #[derive(Debug)]
 pub struct LinkPreparation {
+    /// The recorded link.
     pub link: Link,
     /// True when this call created the intent; false when an identical retry
     /// recalled one already recorded.
@@ -37,6 +42,7 @@ pub struct LinkPreparation {
 }
 
 impl Corpus {
+    /// Every recorded link, oldest first.
     pub fn work_links(&self) -> Result<Vec<Link>> {
         self.store.request_log()?.list()
     }

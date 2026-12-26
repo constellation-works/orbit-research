@@ -1,3 +1,5 @@
+//! `workspace prepare-operations`: moving request state without touching records.
+
 use serde_json::Value;
 use std::fs;
 use std::path::Path;

@@ -79,8 +79,8 @@ fn hypothesis_statement_change_bumps_revision_and_keeps_assessments() {
 fn hypothesis_tag_edit_keeps_its_revision_and_status() {
     let records = corpus();
     let edit = Edit {
-        tags: Some(vec!["y".into()]),
         body: Some(records[0].body.trim().into()),
+        tags: Some(vec!["y".into()]),
         ..Edit::default()
     };
     let metadata =

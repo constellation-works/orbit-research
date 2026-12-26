@@ -22,10 +22,13 @@ const BINDING: &str = "reserved";
 /// Files written in a run worktree, uncommitted.
 #[derive(Debug, Serialize)]
 pub struct WorktreeWrite {
+    /// The id of the written record.
     pub id: String,
+    /// The record file, relative to the worktree root.
     pub path: String,
     /// Git blob of the written record; the expected blob for the next revise.
     pub blob: String,
+    /// Every file the write covers, relative to the worktree root.
     pub files: Vec<String>,
     /// Present (false) only when every file already held these exact bytes.
     #[serde(skip_serializing_if = "is_changed")]
@@ -53,8 +56,11 @@ impl Corpus {
         let reserved = head
             .records
             .iter()
-            .find(|r| r.id == id && r.kind == "R")
-            .filter(|r| matches!(r.metadata["status"].as_str(), Some("planned" | "running")))
+            .find(|record| record.id == id && record.kind == "R")
+            .filter(|record| {
+                let status = record.metadata["status"].as_str();
+                matches!(status, Some("planned" | "running"))
+            })
             .ok_or_else(|| {
                 Error::Refused(format!(
                     "Worktree mode writes only this run's reserved research record; {id} is not a reserved R stub at the worktree's HEAD"
@@ -63,8 +69,8 @@ impl Corpus {
         let binding = binding_path(self.root());
         let bound = match fs::read_to_string(&binding) {
             Ok(bound) => Some(bound.trim().to_owned()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
         };
         if let Some(bound) = &bound
             && bound != id
@@ -78,7 +84,7 @@ impl Corpus {
         let record = snapshot
             .records
             .iter()
-            .find(|r| r.id == id && r.path == reserved.path)
+            .find(|record| record.id == id && record.path == reserved.path)
             .ok_or_else(|| {
                 Error::Invalid(format!(
                     "{id} is missing from the worktree at {}",

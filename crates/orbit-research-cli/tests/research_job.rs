@@ -197,8 +197,9 @@ fn repo_file(path: &str) -> PathBuf {
 }
 
 fn yaml(path: &str) -> Value {
-    let text = fs::read_to_string(repo_file(path)).unwrap_or_else(|e| panic!("read {path}: {e}"));
-    serde_yaml::from_str(&text).unwrap_or_else(|e| panic!("parse {path}: {e}"))
+    let text =
+        fs::read_to_string(repo_file(path)).unwrap_or_else(|error| panic!("read {path}: {error}"));
+    serde_yaml::from_str(&text).unwrap_or_else(|error| panic!("parse {path}: {error}"))
 }
 
 fn job() -> Value {
@@ -503,7 +504,10 @@ fn a_valid_record_reaches_commit_merges_and_moves_the_task_to_review() {
 fn the_job_gates_commit_on_validate_with_no_recovery() {
     let job = job();
     let steps = job["spec"]["steps"].as_array().expect("steps");
-    let ids: Vec<&str> = steps.iter().filter_map(|s| s["id"].as_str()).collect();
+    let ids: Vec<&str> = steps
+        .iter()
+        .filter_map(|step| step["id"].as_str())
+        .collect();
     assert_eq!(
         ids,
         [
@@ -533,7 +537,7 @@ fn the_job_gates_commit_on_validate_with_no_recovery() {
     for step in steps {
         let name = step["target"]
             .as_str()
-            .and_then(|t| t.strip_prefix("activity:"))
+            .and_then(|target| target.strip_prefix("activity:"))
             .expect("activity target");
         let own = repo_file(&format!(".orbit-plugin/definitions/activities/{name}.yaml")).is_file();
         assert!(
@@ -562,7 +566,7 @@ fn the_validate_activity_calls_the_manifest_read_only_validate_tool() {
         .as_array()
         .expect("tools")
         .iter()
-        .find(|t| t["name"] == verb)
+        .find(|tool| tool["name"] == verb)
         .expect("validate is a declared tool");
     assert_eq!(declared["execution_kind"], "read_only");
     // The sandbox constraints this job relies on: no unsandboxed backend and

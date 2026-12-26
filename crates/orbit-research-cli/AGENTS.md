@@ -13,7 +13,7 @@ The CLI is the composition boundary for the research application: argument parsi
 - Do not copy Orbit's audit middleware's dependency on its runtime and persistent audit store into this app; execution audit remains owned by Orbit.
 - Retain Git and Core/Store correlation evidence for research mutations.
 - Add a CLI audit adapter only against a defined Core contract, never as a duplicate engine.
-- Follow Orbit's generic panel renderer for shapes sourced from `src/panels.rs`; see [`ARCHITECTURE.md`](../../ARCHITECTURE.md).
+- Follow Orbit's generic panel renderer for shapes sourced from `src/panel.rs`; see [`ARCHITECTURE.md`](../../ARCHITECTURE.md).
 
 ## Tests
 

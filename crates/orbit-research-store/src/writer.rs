@@ -176,12 +176,12 @@ impl<'a> Writer<'a> {
         let path = self.intent_path(key);
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
         };
-        let mut intent: ReservationIntent = serde_json::from_slice(&bytes).map_err(|e| {
+        let mut intent: ReservationIntent = serde_json::from_slice(&bytes).map_err(|error| {
             Error::Invalid(format!(
-                "Incomplete write intent at {}; preserve it for reconciliation: {e}",
+                "Incomplete write intent at {}; preserve it for reconciliation: {error}",
                 path.display()
             ))
         })?;
@@ -318,12 +318,17 @@ impl<'a> Writer<'a> {
         match fs::read(&path) {
             Ok(bytes)
                 if bytes == file.text.as_bytes()
-                    || file.before.as_ref().is_some_and(|s| bytes == s.as_bytes()) =>
+                    || file
+                        .before
+                        .as_ref()
+                        .is_some_and(|before| bytes == before.as_bytes()) =>
             {
                 Ok(())
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && file.before.is_none() => Ok(()),
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && file.before.is_none() => {
+                Ok(())
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
             _ => Err(Error::Conflict(format!(
                 "Write path {} has conflicting edits; preserve intent for reconciliation",
                 file.path
@@ -384,7 +389,7 @@ impl Corpus {
                 writer.require_clean()?;
                 let snapshot = self.snapshot()?;
                 for parent in &derived_from {
-                    if !snapshot.records.iter().any(|r| &r.id == parent) {
+                    if !snapshot.records.iter().any(|record| &record.id == parent) {
                         return Err(Error::InvalidInput(format!(
                             "Unknown predecessor {parent}: it is not in the corpus; list the corpus to see the ids that exist"
                         )));
@@ -393,8 +398,8 @@ impl Corpus {
                 let next = snapshot
                     .records
                     .iter()
-                    .filter(|r| r.kind == kind)
-                    .filter_map(|r| r.id[1..].parse::<u32>().ok())
+                    .filter(|record| record.kind == kind)
+                    .filter_map(|record| record.id[1..].parse::<u32>().ok())
                     .max()
                     .unwrap_or(0)
                     + 1;
@@ -575,7 +580,7 @@ impl Corpus {
                 let record = snapshot
                     .records
                     .iter()
-                    .find(|r| r.id == id)
+                    .find(|record| record.id == id)
                     .ok_or_else(|| Error::NotFound(format!("Unknown research record id: {id}")))?;
                 if record.git_blob != expected_blob {
                     // Render first so a wrong-kind request reports that, not staleness.
@@ -672,7 +677,7 @@ pub(crate) fn refuse_unsafe_path(root: &Path, relative: &str) -> Result<()> {
     if relative.is_absolute()
         || relative
             .components()
-            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
     {
         return Err(Error::Invalid("Invalid write path".into()));
     }
@@ -684,8 +689,8 @@ pub(crate) fn refuse_unsafe_path(root: &Path, relative: &str) -> Result<()> {
                 return Err(Error::Invalid("Write path contains a symlink".into()));
             }
             Ok(_) => (),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
-            Err(e) => return Err(e.into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error.into()),
         }
     }
     Ok(())
@@ -713,7 +718,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8], replace: bool) -> Result<(
     } else {
         temporary.persist_noclobber(path)
     }
-    .map_err(|e| Error::Io(e.error))?;
+    .map_err(|error| Error::Io(error.error))?;
     // std::fs::File::open cannot open Windows directories without
     // FILE_FLAG_BACKUP_SEMANTICS; std offers no portable directory sync.
     // Synced file contents and atomic publication still permit intent retries.
@@ -739,8 +744,8 @@ pub(crate) fn safe_create_dirs(root: &std::path::Path, target: &std::path::Path)
                     "Write path contains a symlink or non-directory".into(),
                 ));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&path)?,
-            Err(e) => return Err(e.into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&path)?,
+            Err(error) => return Err(error.into()),
         }
     }
     Ok(())

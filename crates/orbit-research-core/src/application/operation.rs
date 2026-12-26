@@ -8,7 +8,7 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use super::api;
-use super::request::*;
+use super::request::{Assess, Capture, Create, Empty, Plan, Revise, ReviseQuestion, Show};
 use crate::{Application, Error, Result};
 
 // Keep the registry declarative: adding an operation binds its request type and
@@ -17,16 +17,22 @@ macro_rules! operations {
     ($(
         $variant:ident => ($name:literal, $request:ty, $handler:ident, $description:literal)
     ),+ $(,)?) => {
+        /// One operation the application offers to every transport.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum Operation { $($variant),+ }
+        pub enum Operation {
+            $(#[doc = $description] $variant),+
+        }
 
         impl Operation {
+            /// Every operation, in the order they are listed.
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
+            /// The name the operation is called by.
             pub const fn as_str(self) -> &'static str {
                 match self { $(Self::$variant => $name),+ }
             }
 
+            /// The descriptor a client discovers the operation by.
             pub fn definition(self) -> ToolDefinition {
                 match self {
                     $(Self::$variant => ToolDefinition {
@@ -65,10 +71,14 @@ macro_rules! operations {
     };
 }
 
+/// What a client needs to call one operation.
 #[derive(Serialize)]
 pub struct ToolDefinition {
+    /// The name the operation is called by.
     pub name: &'static str,
+    /// What the operation does, in words for the caller.
     pub description: &'static str,
+    /// The JSON schema of its input.
     #[serde(rename = "inputSchema")]
     pub input_schema: schemars::schema::RootSchema,
 }

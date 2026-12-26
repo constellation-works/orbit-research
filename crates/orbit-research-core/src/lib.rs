@@ -11,7 +11,7 @@ pub use orbit_research_common::{
 pub use orbit_research_store::delivery;
 pub use runtime::{Application, Research};
 // Preserve existing callers while internal ownership follows the module layers.
-pub use application::{api, operations, work};
+pub use application::{api, link, work};
 
 /// Packaged research guidance exposed through the CLI resource command. The
 /// plugin skill is the single copy: Orbit installs it from `.orbit-plugin/`

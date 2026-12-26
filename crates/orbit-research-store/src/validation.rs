@@ -293,7 +293,7 @@ fn compile_schema(schema: &Value) -> Result<jsonschema::JSONSchema> {
         .with_draft(jsonschema::Draft::Draft202012)
         .should_validate_formats(true)
         .compile(schema)
-        .map_err(|e| Error::Invalid(format!("Invalid owner schema: {e}")))
+        .map_err(|error| Error::Invalid(format!("Invalid owner schema: {error}")))
 }
 
 /// `tags[0]`, `assessments[1].verdict`; `None` for the whole frontmatter.
@@ -493,8 +493,10 @@ fn check_numbering(
 ) {
     let mut numbers: BTreeMap<&str, Vec<(u32, Option<&Record>)>> = BTreeMap::new();
     for id in unreadable {
-        if let (Some(kind), Some(number)) = (id.get(..1), id.get(1..).and_then(|n| n.parse().ok()))
-        {
+        if let (Some(kind), Some(number)) = (
+            id.get(..1),
+            id.get(1..).and_then(|number| number.parse().ok()),
+        ) {
             numbers.entry(kind).or_default().push((number, None));
         }
     }

@@ -1,3 +1,5 @@
+//! The corpus on disk: finding, reading and checking its Markdown records.
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +32,7 @@ struct LenientRead {
     flawed: BTreeSet<String>,
 }
 
+/// An open corpus: its root directory and the owner schema it is held to.
 pub struct Corpus {
     root: PathBuf,
     pub(crate) contract: Contract,
@@ -77,10 +80,12 @@ impl Corpus {
         Ok(corpus)
     }
 
+    /// The owner schema the records are checked against.
     pub fn schema(&self) -> &Value {
         &self.contract.schema
     }
 
+    /// The checkout directory of the corpus.
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -261,8 +266,8 @@ impl Corpus {
         }
         let tags = records
             .values()
-            .flat_map(|r| {
-                r.metadata["tags"]
+            .flat_map(|record| {
+                record.metadata["tags"]
                     .as_array()
                     .into_iter()
                     .flatten()
@@ -310,7 +315,9 @@ impl Corpus {
                     .and_then(|path| Ok(fs::read_dir(path)?));
                 match listing {
                     Ok(listing) => listing
-                        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+                        .map(|entry| {
+                            entry.map(|entry| entry.file_name().to_string_lossy().into_owned())
+                        })
                         .collect::<std::io::Result<_>>()?,
                     Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
                         issues.push(CorpusIssue {
@@ -329,9 +336,9 @@ impl Corpus {
                 // Only a name that looks like a record (its kind letter and a
                 // digit) is a candidate, so an index file such as `README.md`
                 // is ignored while a mistyped record name stays an error.
-                let candidate = name
-                    .strip_prefix(kind.as_str())
-                    .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+                let candidate = name.strip_prefix(kind.as_str()).is_some_and(|rest| {
+                    rest.starts_with(|character: char| character.is_ascii_digit())
+                });
                 if !candidate {
                     continue;
                 }
@@ -495,7 +502,7 @@ fn safe_path(root: &Path, relative: &Path) -> Result<PathBuf> {
     if relative.is_absolute()
         || relative
             .components()
-            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
     {
         return Err(Error::Invalid(
             "Corpus path must be relative without traversal".into(),

@@ -193,19 +193,23 @@ pub(super) struct Empty {}
 /// The kinds this application is authorized to create. Assessments stay explicit.
 #[derive(Deserialize, JsonSchema)]
 pub(super) enum RecordKind {
-    Q,
-    H,
-    T,
-    R,
+    #[serde(rename = "Q")]
+    Question,
+    #[serde(rename = "H")]
+    Hypothesis,
+    #[serde(rename = "T")]
+    Theory,
+    #[serde(rename = "R")]
+    Research,
 }
 
 impl RecordKind {
     pub(super) fn as_str(&self) -> &'static str {
         match self {
-            Self::Q => "Q",
-            Self::H => "H",
-            Self::T => "T",
-            Self::R => "R",
+            Self::Question => "Q",
+            Self::Hypothesis => "H",
+            Self::Theory => "T",
+            Self::Research => "R",
         }
     }
 }

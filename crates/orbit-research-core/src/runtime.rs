@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::application::acceptance::AcceptanceLookup;
 use crate::{Reservation, Result, Snapshot};
 
+/// One corpus and the acceptance lookup its operations use.
 pub struct Application {
     pub(crate) corpus: Research,
     pub(crate) acceptance: Box<dyn AcceptanceLookup>,
@@ -25,21 +26,25 @@ impl Application {
     }
 }
 
+/// The research corpus as the application reads and writes it.
 pub struct Research {
     pub(crate) store: Corpus,
 }
 
 impl Research {
+    /// Open the corpus at `root`.
     pub fn open(root: &Path) -> Result<Self> {
         Ok(Self {
             store: Corpus::open(root)?,
         })
     }
 
+    /// The checkout directory of the corpus.
     pub fn root(&self) -> &Path {
         self.store.root()
     }
 
+    /// Every record in the working tree, uncommitted edits included.
     pub fn snapshot(&self) -> Result<Snapshot> {
         self.store.snapshot()
     }
@@ -56,6 +61,8 @@ impl Research {
         self.store.validate_delivery(expected)
     }
 
+    /// Create a record under the next free id of `kind` and commit it. Repeating the
+    /// request under the same `key` returns the first receipt.
     pub fn reserve(
         &self,
         key: &str,
@@ -68,6 +75,7 @@ impl Research {
         self.store.reserve(key, kind, title, body, tags, parents)
     }
 
+    /// Change a question whose current Git blob is still `blob`, and commit it.
     pub fn revise_question(
         &self,
         id: &str,

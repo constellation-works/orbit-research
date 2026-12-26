@@ -39,14 +39,17 @@ impl Corpus {
         read::head_commit(self.root())
     }
 
+    /// Whether `reference` contains the commit `revision`.
     pub fn published(&self, revision: &str, reference: &str) -> Result<bool> {
         read::published(self.root(), revision, reference)
     }
 
+    /// The Git blob id of `path` at `revision`.
     pub fn committed_blob(&self, revision: &str, path: &str) -> Result<String> {
         read::committed_blob(self.root(), revision, path)
     }
 
+    /// The bytes of the regular file `path` at `revision`.
     pub fn committed_bytes(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
         read::committed_bytes(self.root(), revision, path)
     }

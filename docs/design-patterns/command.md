@@ -29,7 +29,7 @@ registry's ownership and transport boundaries in [ARCHITECTURE.md](../../ARCHITE
 ## Adding an operation
 
 - Define its request type in `application/request.rs`.
-- Implement its application handler in `application/operations.rs`.
+- Implement its application handler in `application/api.rs`.
 - Add the name, request type, handler, and description to the registry in
   `application/operation.rs`.
 - Keep transport framing in the CLI or Web adapter; both use the shared Core

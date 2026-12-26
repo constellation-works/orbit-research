@@ -1,3 +1,5 @@
+//! How `orbit-research mcp` answers valid, malformed and out-of-order JSON-RPC.
+
 use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};

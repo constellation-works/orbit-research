@@ -1,3 +1,5 @@
+//! `workspace init`: what it scaffolds, refuses and rolls back.
+
 // Each subprocess has a fixture identity and no system/global Git config.
 // The application itself never invents an author or mutates user configuration.
 mod workspace {
@@ -36,7 +38,7 @@ mod workspace {
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).into_owned());
         }
-        serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
+        serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())
     }
 }
 

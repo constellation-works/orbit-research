@@ -2,8 +2,8 @@
 
 pub mod acceptance;
 pub mod api;
+pub mod link;
 mod operation;
-pub mod operations;
 mod request;
 pub mod work;
 

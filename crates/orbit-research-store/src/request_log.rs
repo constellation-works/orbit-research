@@ -12,12 +12,14 @@ use crate::corpus::Corpus;
 use crate::request_log_layout as layout;
 use crate::{Error, Result};
 
+/// The open request log; its lock is held until this value is dropped.
 pub struct RequestLog {
     root: PathBuf,
     _lock: File,
 }
 
 impl RequestLog {
+    /// The entry stored under `key`, or `None` when there is none.
     pub fn read<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
         let path = self.path(key)?;
         match layout::read_file(&path) {
@@ -28,6 +30,8 @@ impl RequestLog {
         }
     }
 
+    /// Store `value` under `key`, replacing any earlier entry. It is on disk when
+    /// this returns.
     pub fn save<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let path = self.path(key)?;
         layout::no_symlinks(&path)?;
@@ -57,7 +61,7 @@ impl RequestLog {
             let path = entry
                 .map_err(|error| io_context("read request-log directory entry", &self.root, error))?
                 .path();
-            if path.extension().and_then(|e| e.to_str()) == Some("json") {
+            if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
                 let bytes = layout::read_file(&path).map_err(|error| match error {
                     Error::Io(error) => io_context("read request-log entry", &path, error),
                     error => error,
@@ -72,12 +76,12 @@ impl RequestLog {
                 ));
             }
         }
-        items.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        items.sort_by(|left, right| (left.0, &left.1).cmp(&(right.0, &right.1)));
         Ok(items.into_iter().map(|(_, _, item)| item).collect())
     }
 
     fn path(&self, key: &str) -> Result<PathBuf> {
-        if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if key.len() != 64 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(Error::Invalid("Invalid operation key".into()));
         }
         Ok(self.root.join(format!("{key}.json")))
@@ -85,10 +89,12 @@ impl RequestLog {
 }
 
 impl Corpus {
+    /// Refuse unless the shared request storage was prepared on the primary checkout.
     pub fn require_prepared_operations(&self) -> Result<()> {
         layout::require_prepared(self)
     }
 
+    /// Open the request log, waiting for any other holder of its lock.
     pub fn request_log(&self) -> Result<RequestLog> {
         self.request_log_with_open_observer(|_| {})
     }
@@ -181,6 +187,8 @@ impl std::error::Error for RequestLogIoError {
     }
 }
 
+/// Prepare the shared request storage of the primary corpus at `path`. Running it
+/// again changes nothing.
 pub fn prepare_workspace_operations(path: &Path) -> Result<serde_json::Value> {
     layout::prepare(path)
 }

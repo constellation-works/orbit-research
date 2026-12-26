@@ -1148,7 +1148,7 @@ fn blob(corpus: &Corpus, id: &str) -> String {
         .unwrap()
         .records
         .into_iter()
-        .find(|r| r.id == id)
+        .find(|record| record.id == id)
         .unwrap()
         .git_blob
 }
@@ -1159,7 +1159,7 @@ fn metadata(corpus: &Corpus, id: &str) -> serde_json::Value {
         .unwrap()
         .records
         .into_iter()
-        .find(|r| r.id == id)
+        .find(|record| record.id == id)
         .unwrap()
         .metadata
 }

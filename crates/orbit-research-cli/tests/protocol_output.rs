@@ -1,3 +1,5 @@
+//! A closed stdout pipe ends the CLI and the protocol commands quietly.
+
 #![cfg(unix)]
 
 use std::fs::File;

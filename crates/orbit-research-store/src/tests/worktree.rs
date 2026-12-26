@@ -60,7 +60,7 @@ pub(super) fn blob(corpus: &Corpus, id: &str) -> String {
         .unwrap()
         .records
         .into_iter()
-        .find(|r| r.id == id)
+        .find(|record| record.id == id)
         .unwrap()
         .git_blob
 }
@@ -120,7 +120,7 @@ fn reserved_research_is_written_without_a_commit() {
         .unwrap()
         .records
         .into_iter()
-        .find(|r| r.id == "R001")
+        .find(|record| record.id == "R001")
         .unwrap();
     assert_eq!(record.metadata["status"], "done");
     assert_eq!(

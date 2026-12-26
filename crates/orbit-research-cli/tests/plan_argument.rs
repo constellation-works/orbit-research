@@ -1,3 +1,5 @@
+//! Which arguments each `work plan` shape needs, and that planning only reads.
+
 use serde_json::Value;
 use std::path::Path;
 use std::process::{Command, Output};

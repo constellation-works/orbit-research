@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build install check test crate-test fmt fmt-check clippy check-dependency-direction feature-board ci clean
+.PHONY: help build install check test crate-test fmt fmt-check clippy check-source-style check-dependency-direction feature-board ci clean
 
 CARGO ?= cargo
 CARGO_TARGET_DIR ?= target
@@ -32,7 +32,8 @@ help:
 	@echo "  make crate-test                  Run Rust crate and CLI tests"
 	@echo "  make fmt                         Format Rust code"
 	@echo "  make fmt-check                   Check Rust formatting"
-	@echo "  make clippy                      Lint all CLI targets with warnings denied"
+	@echo "  make clippy                      Lint every crate and target with warnings denied"
+	@echo "  make check-source-style          Check names and layout, and the vendored standards"
 	@echo "  make check-dependency-direction  Enforce the accepted crate graph"
 	@echo "  make feature-board               Regenerate docs/design/FEATURES.md"
 	@echo "  make ci                          Alias for the complete required gate"
@@ -53,6 +54,7 @@ check:
 test:
 	$(MAKE) fmt-check
 	$(MAKE) clippy
+	$(MAKE) check-source-style
 	$(MAKE) crate-test
 	$(MAKE) check-dependency-direction
 
@@ -65,8 +67,14 @@ fmt:
 fmt-check:
 	$(CARGO) fmt --all -- --check
 
+# The CLI also denies `unwrap`; tests in the other crates still use it.
 clippy:
 	$(CARGO) clippy -p orbit-research-cli --all-targets --locked --no-deps --target-dir "$(CARGO_TARGET_DIR)" -- -D warnings
+	$(CARGO) clippy --workspace --all-targets --locked --target-dir "$(CARGO_TARGET_DIR)" -- -D warnings -A clippy::unwrap_used
+
+check-source-style:
+	python3 scripts/check-singular-names.py
+	sh docs/standards/check.sh
 
 check-dependency-direction:
 	./scripts/check-dependency-direction.sh --self-test

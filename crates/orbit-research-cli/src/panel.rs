@@ -376,10 +376,10 @@ fn open_questions(snapshot: &Snapshot, root: &Path, limits: &Limits) -> Value {
             _ => format!("No open questions. All {total} questions are answered or dropped."),
         });
     }
-    open.sort_by(|a, b| {
-        updated_key(b)
-            .cmp(&updated_key(a))
-            .then_with(|| b.id.cmp(&a.id))
+    open.sort_by(|left, right| {
+        updated_key(right)
+            .cmp(&updated_key(left))
+            .then_with(|| right.id.cmp(&left.id))
     });
     let rows = open
         .into_iter()
@@ -589,10 +589,10 @@ fn awaiting_acceptance(
             }
         });
     }
-    pending.sort_by(|a, b| {
-        a.standing
-            .cmp(&b.standing)
-            .then_with(|| a.item.id.cmp(&b.item.id))
+    pending.sort_by(|left, right| {
+        left.standing
+            .cmp(&right.standing)
+            .then_with(|| left.item.id.cmp(&right.item.id))
     });
     let with_reason = pending.iter().any(|row| row.reason.is_some());
     let rows = pending

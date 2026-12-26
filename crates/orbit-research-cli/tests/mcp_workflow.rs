@@ -1,3 +1,5 @@
+//! Every advertised research tool, called over the real MCP transport.
+
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::Write;

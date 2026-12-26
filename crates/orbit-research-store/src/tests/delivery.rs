@@ -116,7 +116,11 @@ fn the_unwritten_stub_fails_on_every_placeholder() {
             ..EXPECTED
         })
         .unwrap();
-    let reasons: Vec<Reason> = report.findings.iter().map(|f| f.reason).collect();
+    let reasons: Vec<Reason> = report
+        .findings
+        .iter()
+        .map(|finding| finding.reason)
+        .collect();
     assert_eq!(
         reasons,
         [
@@ -239,7 +243,11 @@ fn section_problems_are_reported_beside_an_invalid_record() {
         .unwrap()
         .validate_delivery(&EXPECTED)
         .unwrap();
-    let reasons: Vec<Reason> = report.findings.iter().map(|f| f.reason).collect();
+    let reasons: Vec<Reason> = report
+        .findings
+        .iter()
+        .map(|finding| finding.reason)
+        .collect();
     assert_eq!(reasons, [Reason::RecordInvalid, Reason::SectionMissing]);
     let message = &report.findings[0].message;
     assert!(
