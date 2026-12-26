@@ -1,10 +1,11 @@
 ---
+id: DS-02
 title: Terminal Interface — Overview
 owner: codex
 stage: shipped
 next: Settle the open questions in 3_vision.md (detail layout, lineage, enforcement)
 created_date: 2026-09-20
-updated_date: 2026-12-05
+updated_date: 2026-12-26
 status: Draft
 feature: terminal-interface
 doc_role: overview

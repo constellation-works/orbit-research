@@ -16,7 +16,7 @@ tags: [research-workbench]
 Entries follow [design conventions](../CONVENTIONS.md): only surprising code or
 rules governing future tradeoffs belong here.
 
-The entries below decline standards of the `constellation` canon. The owner approved each one on 2026-12-24. [`canon.toml`](../../../canon.toml) lists them for the `canon` tool, which asks again when a declined standard changes in a part that concerns this repository.
+The entries titled with a standard decline that standard of the `constellation` canon. The owner approved each one on 2026-12-24. [`canon.toml`](../../../canon.toml) lists them for the `canon` tool, which asks again when a declined standard changes in a part that concerns this repository.
 
 ## STD-01, STD-02 and STD-04 are declined for now
 
@@ -47,3 +47,19 @@ STD-16 at version 3 governs releases. The tool is built from source and has neve
 **Principles:** CP-4 over CP-3: a standard that binds nothing here costs a reader its rules for nothing.
 
 **Cost:** a first release has to adopt the standard before it is prepared.
+
+## No design covers the project as a whole
+
+**Recorded:** 2026-12-26 · Answers `STD-06@8 §R18`, which asks for `docs/design/0-orbit-research/`, numbered DS-00, only where a repository keeps such a design.
+
+This repository keeps none. [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) maps the code that exists: the crates, what each one owns and which may depend on which. It proposes nothing and has no vision. The research workbench comes closest, since it began as the design of the whole application. What is still in force there is the corpus, its writes and the operation contracts; the terminal has a design of its own, and the plugin and its panels are described in `ARCHITECTURE.md`. So the workbench stays a feature, DS-01.
+
+The alternative was to move the workbench to `0-orbit-research` as DS-00. That folder must keep a vision, and nobody has set a direction for a tool that gets only upkeep. Open the folder when someone does; DS-00 stays free for it.
+
+All three designs began in one commit on 2026-09-20. The workbench comes first because the other two build on it, and those follow by name.
+
+**Code anchors:** `scripts/generate-feature-board.py::check_project_folder`
+
+**Principles:** CP-4 over CP-3: a project folder written only to look like other repositories would hold a vision that nobody has.
+
+**Cost:** a reader who wants the direction of the whole tool finds no page for it.

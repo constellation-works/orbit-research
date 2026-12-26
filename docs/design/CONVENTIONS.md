@@ -1,7 +1,7 @@
 ---
 title: Design Doc Conventions
 owner: grok
-last_updated: 2026-09-12
+last_updated: 2026-12-26
 last_validated: 2026-09-12
 status: Accepted
 type: design
@@ -27,6 +27,12 @@ docs/design/<feature>/
 ├── specs/
 └── references/
 ```
+
+Every `1_overview.md` carries `id`, a permanent number `DS-nn` that is never
+reused or changed. A new design takes the next free number after the highest one
+on the [feature board](FEATURES.md), archived designs included. DS-00 is kept for a
+design of the whole project, which this repository
+[does not have](research-workbench/4_decisions.md#no-design-covers-the-project-as-a-whole).
 
 Decision entries are admitted only when they explain surprising code or
 govern a future tradeoff nobody has seen yet. Crate boundaries, slice order,
