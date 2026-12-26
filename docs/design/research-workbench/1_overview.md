@@ -1,10 +1,11 @@
 ---
+id: DS-01
 title: Research workbench
 owner: astra
 stage: shipped
 next: —
 created_date: 2026-09-20
-updated_date: 2026-12-05
+updated_date: 2026-12-26
 status: Accepted
 feature: research-workbench
 doc_role: overview

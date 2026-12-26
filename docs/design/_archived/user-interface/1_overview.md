@@ -1,10 +1,11 @@
 ---
+id: DS-03
 title: Research dashboard design
 owner: astra
 stage: parked
 next: Standalone dashboard removed; superseded by the four read-only Orbit plugin panels, kept for history
 created_date: 2026-09-20
-updated_date: 2026-12-05
+updated_date: 2026-12-26
 status: Deprecated
 feature: user-interface
 doc_role: overview

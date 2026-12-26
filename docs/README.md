@@ -26,7 +26,7 @@ Each page is listed under the thing you are working with.
 
 ## For maintainers and agents
 
-- [Feature board](design/FEATURES.md): every feature by delivery stage.
+- [Feature board](design/FEATURES.md): every feature by delivery stage, and every design by its permanent number.
 - [Research contracts](design/research-workbench/specs/contracts.md): the rules for records, writes and operations.
 - [Workbench decisions](design/research-workbench/4_decisions.md): the standards this repository declines, and why.
 - [Quality audit of 2026-09-30](evaluation/quality-20260930/README.md): what was measured that day.
