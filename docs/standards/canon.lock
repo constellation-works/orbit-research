@@ -50,9 +50,24 @@ tree = "cd44563cad5958737c677846ecf7e5ee894b8e5c"
 "STD-15 §R6" = { successors = ["STD-04 §R28"], relocated = [] }
 
 [[standard]]
+id = "STD-03"
+version = 3
+tree = "9f9ed3c511332f2f3c3aa0bad15718504109dd01"
+
+[[standard]]
+id = "STD-05"
+version = 4
+tree = "318fc0acd3cbf9ba4c3a6a4a18eb2d93d40878c2"
+
+[[standard]]
 id = "STD-06"
 version = 8
 tree = "c8ef6aea7670b4f5df54b19bbba84ed3ec96c8cc"
+
+[[standard]]
+id = "STD-09"
+version = 9
+tree = "cea68c5137a3450e0d46b033cde416cd06372cc6"
 
 [[standard]]
 id = "STD-11"

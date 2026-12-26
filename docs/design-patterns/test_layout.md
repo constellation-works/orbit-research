@@ -1,6 +1,10 @@
 ---
 type: pattern
-summary: "Per-Module Sibling tests/ Directory"
+summary: "Where unit tests live beside their source, and what they may reach."
+reader: an agent or developer adding unit tests
+question: where does a unit test go, and what may it reach?
+created_date: 2026-09-20
+updated_date: 2026-12-26
 last_validated: 2026-09-25
 ---
 # Per-Module Sibling tests/ Directory

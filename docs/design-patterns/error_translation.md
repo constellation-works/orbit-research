@@ -1,6 +1,10 @@
 ---
 type: pattern
-summary: "Workspace Error Boundaries"
+summary: "The one error type the workspace shares, and where an adapter translates it."
+reader: an agent or developer returning an error across a crate boundary
+question: which error type do I return, and where do I translate it?
+created_date: 2026-09-20
+updated_date: 2026-12-26
 last_validated: 2026-09-25
 ---
 # Workspace Error Boundaries

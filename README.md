@@ -85,8 +85,9 @@ Output is a table on a terminal and TSV in a pipe. Use `--format json` or
 and never touches records or history. `research plan` takes `--shape investigation`,
 `contribution` or `synthesis`, and rejects flags that belong to another shape.
 
-## Design docs
+## Documentation
 
+- [All documentation](docs/README.md), listed by subject.
 - [Architecture](ARCHITECTURE.md): crates, module ownership, plugin transport, panels.
 - [Research contracts](docs/design/research-workbench/specs/contracts.md) and
   [workbench design](docs/design/research-workbench/1_overview.md). Both carry a

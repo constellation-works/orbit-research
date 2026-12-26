@@ -1,3 +1,35 @@
 [adopt]
+format = 2
+profile = ["cli", "rust", "service", "stateful"]
 canon = "https://github.com/constellation-works/constellation-hub.git"
-standards = ["STD-06", "STD-11"]
+standards = ["STD-03", "STD-05", "STD-06", "STD-09", "STD-11"]
+
+[[adopt.declined]]
+standard = "STD-01"
+version = 8
+reason = "much work for a tool that hardly changes; declined for now"
+decision = "docs/design/research-workbench/4_decisions.md#std-01-std-02-and-std-04-are-declined-for-now"
+
+[[adopt.declined]]
+standard = "STD-02"
+version = 21
+reason = "following it means rebuilding the crates' layers; declined for now"
+decision = "docs/design/research-workbench/4_decisions.md#std-01-std-02-and-std-04-are-declined-for-now"
+
+[[adopt.declined]]
+standard = "STD-04"
+version = 7
+reason = "much work for a tool that hardly changes; declined for now"
+decision = "docs/design/research-workbench/4_decisions.md#std-01-std-02-and-std-04-are-declined-for-now"
+
+[[adopt.declined]]
+standard = "STD-07"
+version = 22
+reason = "Orbit draws the plugin's panels"
+decision = "docs/design/research-workbench/4_decisions.md#std-07-is-declined-orbit-draws-the-panels"
+
+[[adopt.declined]]
+standard = "STD-16"
+version = 3
+reason = "nothing has been released"
+decision = "docs/design/research-workbench/4_decisions.md#std-16-is-declined-nothing-has-been-released"
