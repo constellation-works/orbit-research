@@ -741,3 +741,20 @@ fn ignores_non_record_files_but_rejects_malformed_record_candidates() {
         assert!(all[0].message.contains("is not a record name"), "{all:?}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn regular_file_open_refuses_link_swapped_after_path_check() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("record");
+    let target = temp.path().join("outside");
+    std::fs::write(&path, "original").unwrap();
+    std::fs::write(&target, "outside").unwrap();
+    assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
+    std::fs::remove_file(&path).unwrap();
+    symlink(&target, &path).unwrap();
+    assert!(crate::corpus::read_regular(&path).is_err());
+    assert_eq!(std::fs::read_to_string(target).unwrap(), "outside");
+}

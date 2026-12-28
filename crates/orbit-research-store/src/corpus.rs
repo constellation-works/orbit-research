@@ -3,7 +3,8 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::record::{kebab, parse, parse_record_name};
@@ -57,7 +58,7 @@ impl Corpus {
         })?;
         let schema_path = root.join("_scripts/schema.json");
         let schema_bytes = safe_path(&root, Path::new("_scripts/schema.json"))
-            .and_then(|path| Ok(fs::read(path)?))
+            .and_then(|path| Ok(read_regular(&path)?))
             .map_err(|error| match error {
                 Error::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     Error::Invalid(format!(
@@ -237,7 +238,7 @@ impl Corpus {
 
     /// Working-tree bytes at a corpus-relative `/` path, refusing traversal and symlinks.
     pub(crate) fn working_bytes(&self, path: &str) -> Result<Vec<u8>> {
-        Ok(fs::read(self.safe_path(Path::new(path))?)?)
+        Ok(read_regular(&self.safe_path(Path::new(path))?)?)
     }
 
     pub(crate) fn safe_path(&self, relative: &Path) -> Result<PathBuf> {
@@ -519,4 +520,36 @@ fn safe_path(root: &Path, relative: &Path) -> Result<PathBuf> {
         }
     }
     Ok(path)
+}
+
+/// Open the final component without following links and verify the descriptor.
+pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "symlink refused",
+        ));
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "regular file required",
+        ));
+    }
+    Ok(file)
+}
+
+pub(crate) fn read_regular(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_regular(path)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
