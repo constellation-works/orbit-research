@@ -226,6 +226,35 @@ fn provenance_must_name_this_task_and_run() {
 }
 
 #[test]
+fn a_misnamed_entry_is_a_finding_beside_other_findings() {
+    let run = delivered();
+    fs::create_dir_all(run.linked.join("research/R9-bad")).unwrap();
+    let report = Corpus::open(&run.linked)
+        .unwrap()
+        .validate_delivery(&Expected {
+            task: "task-2",
+            ..EXPECTED
+        })
+        .unwrap();
+    assert!(!report.valid(), "{:?}", report.findings);
+    let reasons: Vec<Reason> = report
+        .findings
+        .iter()
+        .map(|finding| finding.reason)
+        .collect();
+    assert_eq!(
+        reasons,
+        [Reason::CorpusInvalid, Reason::OrbitTaskMismatch],
+        "{reasons:?}"
+    );
+    assert!(
+        report.findings[0].message.contains("research/R9-bad"),
+        "{}",
+        report.findings[0].message
+    );
+}
+
+#[test]
 fn a_tampered_input_digest_or_size_fails() {
     let run = delivered();
     fs::write(run.linked.join(DATA).join("input.csv"), b"a,b\n1,3\n").unwrap();

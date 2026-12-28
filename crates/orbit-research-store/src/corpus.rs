@@ -137,20 +137,19 @@ impl Corpus {
     }
 
     /// Every record entry named in the owner directories (working tree, or the
-    /// `committed` paths of one revision), without reading its contents. A name
-    /// that starts with the kind letter and a digit but is not a record name is
-    /// an error naming it; any other name is not a record and is ignored.
+    /// `committed` paths of one revision), without reading its contents, plus
+    /// one issue for each name that starts with the kind letter and a digit
+    /// but is not a record name and for each missing owner directory; any
+    /// other name is not a record and is ignored. The well-named entries come
+    /// back beside the issues so a caller can report them and keep going; an
+    /// `Err` is only a scan that itself failed.
     pub(crate) fn record_entries(
         &self,
         contract: &Contract,
         committed: Option<&[String]>,
-    ) -> Result<Vec<RecordEntry>> {
+    ) -> Result<(Vec<RecordEntry>, Vec<CorpusIssue>)> {
         let (entries, issues, _) = self.scan_entries(contract, committed)?;
-        if issues.is_empty() {
-            Ok(entries)
-        } else {
-            Err(Error::Corpus(issues))
-        }
+        Ok((entries, issues))
     }
 
     /// Parse and schema-check every record, without whole-corpus graph checks.
