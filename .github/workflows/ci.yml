@@ -27,13 +27,7 @@ jobs:
           toolchain: 1.89.0
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - run: make test
-      - run: cargo build --workspace --locked
-      - run: RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
-      - run: git diff --check
-      - run: sh docs/standards/check.sh
-      - run: ./scripts/check-agent-context.sh --self-test
-      - run: python3 scripts/generate-feature-board.py --check
+      - run: make ci
 
   dependency-advisories:
     name: Dependency advisories

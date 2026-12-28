@@ -28,7 +28,7 @@ help:
 	@echo "  make build                       Build the Rust workspace"
 	@echo "  make install                     Install the CLI (release; INSTALL_BIN_DIR overrides destination)"
 	@echo "  make check                       Type-check the Rust workspace"
-	@echo "  make test                        Run the complete required drop-in gate"
+	@echo "  make test                        Run the complete required test gate"
 	@echo "  make crate-test                  Run Rust crate and CLI tests"
 	@echo "  make fmt                         Format Rust code"
 	@echo "  make fmt-check                   Check Rust formatting"
@@ -36,7 +36,7 @@ help:
 	@echo "  make check-source-style          Check names and layout, and the vendored standards"
 	@echo "  make check-dependency-direction  Enforce the accepted crate graph"
 	@echo "  make feature-board               Regenerate docs/design/FEATURES.md"
-	@echo "  make ci                          Alias for the complete required gate"
+	@echo "  make ci                          Run the complete local CI gate"
 	@echo "  make clean                       Clean Cargo build artifacts"
 
 build:
@@ -82,7 +82,13 @@ check-dependency-direction:
 feature-board:
 	python3 scripts/generate-feature-board.py
 
+# CI-only coverage uses the hosted advisories action, macOS/Windows runners, and
+# pinned Orbit releases for installed-plugin conformance.
 ci: test
+	$(CARGO) build --workspace --locked --target-dir "$(CARGO_TARGET_DIR)"
+	RUSTDOCFLAGS='-D warnings' $(CARGO) doc --workspace --no-deps --locked --target-dir "$(CARGO_TARGET_DIR)"
+	./scripts/check-agent-context.sh --self-test
+	python3 scripts/generate-feature-board.py --check
 	git diff --check
 
 clean:
