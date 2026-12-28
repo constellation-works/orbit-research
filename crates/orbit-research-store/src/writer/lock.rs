@@ -1,6 +1,7 @@
 //! Bounded advisory locks: a deadline-bounded wait, and a holder record so a
-//! timeout can say who to wait for. The corpus writer and the request log
-//! share this acquisition; only the lock kind and holder label differ.
+//! timeout can say who to wait for. The corpus writer, the request log and
+//! request-storage preparation share this acquisition; only the lock kind
+//! and holder label differ.
 
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -28,6 +29,8 @@ pub(crate) enum LockKind {
     CorpusWriter,
     /// The request-log lock guarding shared operation intents.
     RequestLog,
+    /// The same request-storage lock while preparing shared operation state.
+    RequestStoragePreparation,
 }
 
 impl LockKind {
@@ -35,6 +38,7 @@ impl LockKind {
         match self {
             Self::CorpusWriter => "corpus writer lock",
             Self::RequestLog => "request-log lock",
+            Self::RequestStoragePreparation => "request-storage preparation lock",
         }
     }
 
@@ -42,6 +46,7 @@ impl LockKind {
         match self {
             Self::CorpusWriter => "nothing was written",
             Self::RequestLog => "the request log was not opened",
+            Self::RequestStoragePreparation => "request storage was not prepared",
         }
     }
 
@@ -49,6 +54,7 @@ impl LockKind {
         match self {
             Self::CorpusWriter => "Retry the same request after that write finishes.",
             Self::RequestLog => "Retry opening the request log after the holder finishes.",
+            Self::RequestStoragePreparation => "Retry preparation after the holder finishes.",
         }
     }
 }
@@ -63,6 +69,8 @@ pub(crate) enum LockLabel {
     Worktree,
     /// An open request log.
     RequestLog,
+    /// Preparing shared request storage.
+    RequestStoragePreparation,
 }
 
 impl LockLabel {
@@ -71,6 +79,7 @@ impl LockLabel {
             Self::Primary => "primary write",
             Self::Worktree => "worktree write",
             Self::RequestLog => "request-log open",
+            Self::RequestStoragePreparation => "request-storage preparation",
         }
     }
 }

@@ -201,8 +201,11 @@ fn preparation_recovers_an_owned_staging_marker_without_copying() {
 fn failed_exchange_preserves_original_log_and_cleans_only_owned_markers() {
     let temp = fixture();
     let root = temp.path();
-    legacy(root);
-    let before = bytes(root);
+    let old = legacy(root);
+    let mut before = bytes(root);
+    // Preparation records its advisory holder in the lock file before the
+    // exchange; that diagnostic rewrite is the one allowed change.
+    before.remove(&old.join("lock"));
     let error = crate::request_log_layout::prepare_with_exchange(root, |_, _| {
         Err(Error::Refused(
             "Filesystem does not support atomic exchange".into(),
@@ -210,9 +213,10 @@ fn failed_exchange_preserves_original_log_and_cleans_only_owned_markers() {
     })
     .expect_err("unsupported exchange must refuse without copying");
     assert!(matches!(error, Error::Refused(_)));
+    let mut after = bytes(root);
+    after.remove(&old.join("lock"));
     assert_eq!(
-        bytes(root),
-        before,
+        after, before,
         "failed transition removes only its own staged marker and ledger"
     );
     assert_eq!(
@@ -360,6 +364,115 @@ fn a_contended_request_log_times_out_naming_the_holder_and_succeeds_after_releas
             .expect("entry after release")["task_id"]
             .is_null()
     );
+}
+
+#[test]
+fn a_contended_preparation_times_out_naming_the_holder_and_succeeds_after_release() {
+    use std::time::Instant;
+
+    let temp = fixture();
+    let root = temp.path();
+    let old = legacy(root);
+    let lock_path = old.join("lock");
+    let prepare = |deadline: Duration| {
+        crate::request_log_layout::prepare_with_exchange_and_deadline(
+            root,
+            crate::request_log_layout::exchange,
+            deadline,
+        )
+    };
+
+    // A holder that wrote no record: the timeout still names the lock and the
+    // deadline, and says no record is available instead of guessing one.
+    fs::write(&lock_path, b"").expect("clear stale holder record");
+    let unrecorded = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .expect("holder descriptor");
+    unrecorded
+        .lock_exclusive()
+        .expect("holder acquires lock without a record");
+    let started = Instant::now();
+    let error = prepare(Duration::from_millis(30)).expect_err("contended preparation refuses");
+    assert!(matches!(error, Error::Refused(_)), "{error:?}");
+    let message = error.to_string();
+    assert!(
+        message.contains(&lock_path.display().to_string()),
+        "{message}"
+    );
+    assert!(message.contains("after waiting 30ms"), "{message}");
+    assert!(
+        message.contains("No holder record is available."),
+        "{message}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "preparation blocked past its deadline"
+    );
+    // Unlock explicitly, as the descriptor-identity test above does: closing
+    // alone can lag the next acquire when a forked child still shares the
+    // description, while LOCK_UN releases it at once.
+    unrecorded.unlock().expect("holder releases lock");
+    drop(unrecorded);
+
+    // A holder with a record (a request log open, as a link in flight leaves):
+    // the timeout names its PID and label.
+    let holder = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .expect("holder descriptor");
+    crate::writer::lock_bounded(
+        &holder,
+        &lock_path,
+        crate::writer::LockKind::RequestLog,
+        crate::writer::LockLabel::RequestLog,
+        Duration::ZERO,
+    )
+    .expect("holder acquires request-storage lock");
+    let started = Instant::now();
+    let error = prepare(Duration::from_millis(30)).expect_err("contended preparation refuses");
+    assert!(matches!(error, Error::Refused(_)), "{error:?}");
+    let message = error.to_string();
+    assert!(
+        message.contains(&lock_path.display().to_string()),
+        "{message}"
+    );
+    assert!(message.contains("after waiting 30ms"), "{message}");
+    assert!(
+        message.contains(&format!(
+            "process {} (request-log open)",
+            std::process::id()
+        )),
+        "{message}"
+    );
+    assert!(message.contains("Retry preparation"), "{message}");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "preparation blocked past its deadline"
+    );
+    assert_eq!(
+        fs::read(old.join(format!("{KEY}.json"))).expect("unchanged original receipt"),
+        BYTES
+    );
+    drop(holder);
+
+    // After release, preparation succeeds, moves the receipt, and leaves its
+    // own holder record in the moved lock file.
+    let receipt = prepare_workspace_operations(root).expect("preparation after release");
+    assert_eq!(receipt["changed"], true);
+    let state = root.join(STATE);
+    assert_eq!(
+        fs::read(state.join(format!("{KEY}.json"))).expect("moved receipt"),
+        BYTES
+    );
+    let holder: Value =
+        serde_json::from_slice(&fs::read(state.join("lock")).expect("preparation holder record"))
+            .expect("holder record is JSON");
+    assert_eq!(holder["pid"].as_u64(), Some(u64::from(std::process::id())));
+    assert_eq!(holder["label"], "request_storage_preparation");
+    assert!(holder["acquired_unix"].as_u64().is_some_and(|at| at > 0));
 }
 
 fn bytes(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {

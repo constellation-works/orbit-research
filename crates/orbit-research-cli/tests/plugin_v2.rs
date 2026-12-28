@@ -176,11 +176,18 @@ fn installed_plugin_serves_every_tool_over_cli_and_mcp() {
         !legacy.join(".layout").exists(),
         "link does not prepare storage implicitly"
     );
+    let legacy_lock_inode = journal_lock_inode(&legacy);
     fixture.prepare_operations();
+    let prepared = fixture.repository.join("_data/orbit-research-operations");
     assert_eq!(
-        journal_bytes(&fixture.repository.join("_data/orbit-research-operations")),
+        journal_bytes(&prepared),
         legacy_bytes,
-        "preparation preserves the existing journal bytes"
+        "preparation preserves the existing receipt bytes"
+    );
+    assert_eq!(
+        journal_lock_inode(&prepared),
+        legacy_lock_inode,
+        "preparation preserves the lock file itself while moving it"
     );
     fixture.assert_scientific_corpus_unchanged(&revision);
     let advertised = fixture.manifest["spec"]["tools"]
@@ -382,9 +389,12 @@ fn journal_bytes(path: &Path) -> BTreeMap<String, Vec<u8>> {
         .filter_map(|entry| {
             let entry = entry.expect("journal entry");
             assert!(entry.file_type().expect("entry type").is_file());
-            // Preparation adds its versioned ledger; existing receipt and
-            // lock bytes must remain identical across that explicit change.
-            if entry.file_name() == ".layout" {
+            // Preparation adds its versioned ledger and records an advisory
+            // holder in the lock file. Existing receipt bytes must remain
+            // identical across that explicit change; the lock's own bytes are
+            // diagnostic holder JSON rewritten on every open, so they are
+            // excluded here and the lock inode is checked separately instead.
+            if entry.file_name() == ".layout" || entry.file_name() == "lock" {
                 return None;
             }
             Some((
@@ -393,4 +403,18 @@ fn journal_bytes(path: &Path) -> BTreeMap<String, Vec<u8>> {
             ))
         })
         .collect()
+}
+
+/// The lock file's identity, which preparation preserves by moving the file
+/// itself. Its holder-record bytes change on every open, so they are not
+/// compared; only this inode proves the same lock moved.
+#[cfg(unix)]
+fn journal_lock_inode(path: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(fs::metadata(path.join("lock")).expect("journal lock").ino())
+}
+
+#[cfg(not(unix))]
+fn journal_lock_inode(_path: &Path) -> Option<u64> {
+    None
 }
