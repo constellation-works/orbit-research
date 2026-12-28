@@ -2,7 +2,7 @@
 title: Research Workbench — Decisions
 owner: astra
 created_date: 2026-12-05
-updated_date: 2026-12-26
+updated_date: 2026-12-28
 status: Draft
 feature: research-workbench
 doc_role: decisions
@@ -63,3 +63,19 @@ All three designs began in one commit on 2026-09-20. The workbench comes first b
 **Principles:** CP-4 over CP-3: a project folder written only to look like other repositories would hold a vision that nobody has.
 
 **Cost:** a reader who wants the direction of the whole tool finds no page for it.
+
+## Branch cleanup removes worktrees and branches without an ownership check
+
+**Recorded:** 2026-12-28 · Deviation from `STD-03@3 §R29`, to be repaired by 2027-01-31.
+
+STD-03@3 §R29 lets code delete only what a record proves it owns, never what a location or a name suggests. Nothing records who made a worktree or a branch, so `make cleanup-branches CONFIRM=1` selects every one except the primary and invoking checkouts, `main`, `agent-main` and the branches those checkouts have out. Until such a record exists, the operator who read the list and passes `CONFIRM=1` stands in for it.
+
+Without `CONFIRM=1` the script only lists. With it, the script first saves uncommitted changes as patches and ignored files as an archive, and pins unmerged tips under `refs/cleanup-backups/`. It keeps and reports what it cannot read or save.
+
+The script is Canon's, copied byte for byte, and Canon holds its tests. The alternative, a version changed here, would drift from the copies in the other repositories. The repair, an owner record written when a worktree is made, is also made in Canon and copied here.
+
+**Code anchors:** `scripts/cleanup-branches.sh`; `Makefile` (`cleanup-branches`); `canon.toml` (`[[adopt.deviation]]`)
+
+**Principles:** CP-4 over CP-3: one shared script with a dated exception costs less than an ownership record that only this repository would write.
+
+**Cost:** on a host where an Orbit drain is in progress, `CONFIRM=1` would remove live worktrees. Patches, archives (which can hold a local secret) and pinned refs stay until somebody deletes them.

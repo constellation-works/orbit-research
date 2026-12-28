@@ -56,4 +56,4 @@ Principles v1: [principles.md](principles/principles.md)
 - Declined STD-07: Orbit draws the plugin's panels
 - Declined STD-16: nothing has been released
 
-0 deviations recorded in canon.toml.
+1 deviations recorded in canon.toml.

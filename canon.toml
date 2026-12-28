@@ -4,6 +4,10 @@ profile = ["cli", "rust", "service", "stateful"]
 canon = "https://github.com/constellation-works/constellation-hub.git"
 standards = ["STD-03", "STD-05", "STD-06", "STD-09", "STD-11", "STD-12"]
 
+[[adopt.deviation]]
+rule = "STD-03@3 §R29"
+decision = "docs/design/research-workbench/4_decisions.md#branch-cleanup-removes-worktrees-and-branches-without-an-ownership-check"
+
 [[adopt.declined]]
 standard = "STD-01"
 version = 8

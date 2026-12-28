@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help build install check test crate-test fmt fmt-check clippy check-source-style check-dependency-direction feature-board ci clean
+.PHONY: help build install check test crate-test fmt fmt-check clippy check-source-style check-dependency-direction feature-board ci clean cleanup-branches
 
 CARGO ?= cargo
 CARGO_TARGET_DIR ?= target
@@ -7,6 +7,8 @@ export CARGO_TARGET_DIR
 
 # Override with a build-budget wrapper accepting `-- COMMAND ...` if needed.
 BUILD_BUDGET ?= env
+# `make cleanup-branches CONFIRM=1` removes what a plain run only lists.
+CONFIRM ?=
 BINARY := orbit-research
 BIN_CRATE := orbit-research-cli
 INSTALL_PROFILE ?= release
@@ -38,6 +40,7 @@ help:
 	@echo "  make feature-board               Regenerate docs/design/FEATURES.md"
 	@echo "  make ci                          Alias for the complete required gate"
 	@echo "  make clean                       Clean Cargo build artifacts"
+	@echo "  make cleanup-branches            List every worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches; CONFIRM=1 saves uncommitted and ignored files, build output excepted, and force-removes them, keeping a worktree whose submodules hold unsaved work or that is locked, and any branch a kept worktree or an in-progress rebase or bisect holds; do not run on a host where an Orbit drain is in progress (DESTRUCTIVE)"
 
 build:
 	$(CARGO) build --workspace --locked --target-dir "$(CARGO_TARGET_DIR)"
@@ -87,3 +90,13 @@ ci: test
 
 clean:
 	$(CARGO) clean --target-dir "$(CARGO_TARGET_DIR)"
+
+# The script is Canon's, byte for byte, and its tests are there: change it in
+# Canon, then copy it here. Its departure from STD-03@3 §R29 is recorded in
+# docs/design/research-workbench/4_decisions.md.
+cleanup-branches:
+ifeq ($(CONFIRM),1)
+	./scripts/cleanup-branches.sh --confirm
+else
+	./scripts/cleanup-branches.sh
+endif
