@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::worktree::{Run, blob, result, run};
 use super::writer::git;
+use crate::Error;
 use crate::corpus::Corpus;
 use crate::delivery::{DeliveryReport, Expected, Reason};
 
@@ -288,6 +289,118 @@ fn a_misnamed_entry_is_a_finding_beside_other_findings() {
 }
 
 #[test]
+fn a_misnamed_entry_and_changed_sibling_are_both_reported() {
+    let run = delivered();
+    fs::create_dir_all(run.linked.join("research/R9-bad")).unwrap();
+    let question = run.linked.join("questions/Q001-a-question.md");
+    let text = fs::read_to_string(&question).unwrap();
+    fs::write(&question, text.replace("Why?", "Why not?")).unwrap();
+    let report = Corpus::open(&run.linked)
+        .unwrap()
+        .validate_delivery(&EXPECTED)
+        .unwrap();
+    assert!(!report.valid(), "{:?}", report.findings);
+    assert_eq!(
+        finding_reasons(&report),
+        [Reason::CorpusInvalid, Reason::OtherRecordChanged],
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        report.findings[0].message.contains("research/R9-bad"),
+        "{}",
+        report.findings[0].message
+    );
+    assert!(
+        report.findings[1]
+            .message
+            .contains("questions/Q001-a-question.md"),
+        "{}",
+        report.findings[1].message
+    );
+}
+
+#[test]
+fn a_missing_owner_directory_and_changed_sibling_are_both_reported() {
+    let run = delivered();
+    fs::remove_dir_all(run.linked.join("hypotheses")).unwrap();
+    let question = run.linked.join("questions/Q001-a-question.md");
+    let text = fs::read_to_string(&question).unwrap();
+    fs::write(&question, text.replace("Why?", "Why not?")).unwrap();
+    let report = Corpus::open(&run.linked)
+        .unwrap()
+        .validate_delivery(&EXPECTED)
+        .unwrap();
+    assert!(!report.valid(), "{:?}", report.findings);
+    assert_eq!(
+        finding_reasons(&report),
+        [Reason::CorpusInvalid, Reason::OtherRecordChanged],
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        report.findings[0].message.contains("hypotheses/"),
+        "{}",
+        report.findings[0].message
+    );
+    assert!(
+        report.findings[1]
+            .message
+            .contains("questions/Q001-a-question.md"),
+        "{}",
+        report.findings[1].message
+    );
+}
+
+#[test]
+fn a_misnamed_entry_keeps_unseen_sibling_issues_and_skips_flawed_records_from_scope() {
+    let run = delivered();
+    fs::create_dir_all(run.linked.join("research/R9-bad")).unwrap();
+    let r2 = run.linked.join("research/R002-second-study/README.md");
+    let r2_text = fs::read_to_string(&r2).unwrap();
+    assert!(r2_text.contains("status: planned"), "{r2_text}");
+    fs::write(&r2, r2_text.replace("status: planned", "status: bogus")).unwrap();
+    let question = run.linked.join("questions/Q001-a-question.md");
+    let q_text = fs::read_to_string(&question).unwrap();
+    fs::write(&question, q_text.replace("Why?", "Why not?")).unwrap();
+    let report = Corpus::open(&run.linked)
+        .unwrap()
+        .validate_delivery(&EXPECTED)
+        .unwrap();
+    assert!(!report.valid(), "{:?}", report.findings);
+    assert_eq!(
+        finding_reasons(&report),
+        [
+            Reason::CorpusInvalid,
+            Reason::CorpusInvalid,
+            Reason::OtherRecordChanged,
+        ],
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        report.findings[0].message.contains("research/R9-bad"),
+        "{}",
+        report.findings[0].message
+    );
+    assert!(
+        report.findings[1]
+            .message
+            .contains("research/R002-second-study/README.md")
+            && !report.findings[1].message.contains("research/R9-bad"),
+        "{}",
+        report.findings[1].message
+    );
+    assert!(
+        report.findings[2]
+            .message
+            .contains("questions/Q001-a-question.md"),
+        "{}",
+        report.findings[2].message
+    );
+}
+
+#[test]
 fn a_tampered_input_digest_or_size_fails() {
     let run = delivered();
     fs::write(run.linked.join(DATA).join("input.csv"), b"a,b\n1,3\n").unwrap();
@@ -561,7 +674,7 @@ fn acceptance_keeps_the_pinned_readme_when_the_working_status_echoes_ids_must_be
 }
 
 #[test]
-fn read_records_pinning_reports_a_duplicate_id_when_the_pinned_working_copy_is_unparseable() {
+fn read_records_lenient_reports_a_duplicate_id_when_the_pinned_working_copy_is_unparseable() {
     let run = delivered();
     publish(&run);
     let root = run.primary.path();
@@ -583,10 +696,10 @@ fn read_records_pinning_reports_a_duplicate_id_when_the_pinned_working_copy_is_u
     )
     .unwrap();
 
-    let error = corpus
-        .read_records_pinning(&corpus.contract, &pinned)
-        .unwrap_err();
-    let message = error.to_string();
+    let read = corpus
+        .read_records_lenient(&corpus.contract, None, Some(&pinned))
+        .unwrap();
+    let message = Error::Corpus(read.issues).to_string();
     assert!(
         message.contains(
             "research/R001-zzz-duplicate/README.md: id: R001 is already used by \
