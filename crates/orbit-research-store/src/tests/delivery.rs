@@ -1,11 +1,12 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::path::Path;
 
 use super::worktree::{Run, blob, result, run};
 use super::writer::git;
 use crate::corpus::Corpus;
-use crate::delivery::{Expected, Reason};
+use crate::delivery::{DeliveryReport, Expected, Reason};
 
 const EXPECTED: Expected<'static> = Expected {
     research_id: None,
@@ -13,9 +14,17 @@ const EXPECTED: Expected<'static> = Expected {
     run: "run-1",
 };
 
+const ACCEPTANCE: Expected<'static> = Expected {
+    research_id: Some("R001"),
+    ..EXPECTED
+};
+
 const README: &str = "research/R001-first-study/README.md";
 
 const DATA: &str = "research/R001-first-study/data";
+
+/// Invalid YAML where the working README's frontmatter should be.
+const BROKEN_README: &str = "---\nstatus: [\n";
 
 /// A run worktree whose reserved R001 was written by the worktree-mode writer
 /// with the given manifest.
@@ -62,6 +71,30 @@ fn edit_readme(run: &Run, from: &str, to: &str) {
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.contains(from), "fixture README lacks {from:?}");
     fs::write(path, text.replacen(from, to, 1)).unwrap();
+}
+
+/// Commit the run's delivery and fast-forward the primary checkout to it.
+fn publish(run: &Run) -> String {
+    git(&run.linked, &["add", "-A"]);
+    git(&run.linked, &["commit", "-q", "-m", "deliver R001"]);
+    let head = git(&run.linked, &["rev-parse", "HEAD"]);
+    git(run.primary.path(), &["merge", "-q", "--ff-only", &head]);
+    head
+}
+
+fn committed_report(root: &Path) -> DeliveryReport {
+    Corpus::open(root)
+        .unwrap()
+        .validate_committed_delivery(&ACCEPTANCE)
+        .unwrap()
+}
+
+fn finding_reasons(report: &DeliveryReport) -> Vec<Reason> {
+    report
+        .findings
+        .iter()
+        .map(|finding| finding.reason)
+        .collect()
 }
 
 #[test]
@@ -421,4 +454,64 @@ fn records_the_primary_checkout_added_are_not_the_runs_changes() {
     let primary_head = git(run.primary.path(), &["rev-parse", "HEAD"]);
     git(&run.linked, &["merge", "-q", "--no-edit", &primary_head]);
     assert_eq!(reasons(&run, &EXPECTED), []);
+}
+
+#[test]
+fn acceptance_keeps_the_pinned_readme_when_the_working_copy_is_unusable() {
+    let run = delivered();
+    let head = publish(&run);
+    let root = run.primary.path();
+    let readme = root.join(README);
+    let blob = git(root, &["rev-parse", &format!("HEAD:{README}")]);
+    fs::write(&readme, BROKEN_README).unwrap();
+
+    let delivery = Corpus::open(root)
+        .unwrap()
+        .validate_delivery(&ACCEPTANCE)
+        .unwrap();
+    assert_eq!(finding_reasons(&delivery), [Reason::RecordInvalid]);
+
+    let accepted = committed_report(root);
+    assert!(accepted.valid(), "{:?}", accepted.findings);
+    assert_eq!(accepted.revision, head);
+    assert_eq!(accepted.blob.as_deref(), Some(blob.as_str()));
+
+    fs::remove_file(&readme).unwrap();
+    let missing = committed_report(root);
+    assert!(missing.valid(), "{:?}", missing.findings);
+    assert_eq!(missing.revision, head);
+    assert_eq!(missing.blob.as_deref(), Some(blob.as_str()));
+    let delivery = Corpus::open(root)
+        .unwrap()
+        .validate_delivery(&ACCEPTANCE)
+        .unwrap();
+    assert_eq!(finding_reasons(&delivery), [Reason::RecordInvalid]);
+}
+
+#[test]
+fn acceptance_still_checks_other_working_records_and_local_input_bytes() {
+    let run = delivered();
+    publish(&run);
+    let root = run.primary.path();
+    fs::write(root.join(README), BROKEN_README).unwrap();
+    fs::write(root.join(DATA).join("input.csv"), b"a,b\n1,9\n").unwrap();
+    let tampered = committed_report(root);
+    assert_eq!(
+        finding_reasons(&tampered),
+        [Reason::ArtifactDigestMismatch],
+        "{:?}",
+        tampered.findings
+    );
+
+    fs::write(root.join(DATA).join("input.csv"), b"a,b\n1,2\n").unwrap();
+    let question = root.join("questions/Q001-a-question.md");
+    let text = fs::read_to_string(&question).unwrap();
+    fs::write(&question, text.replace("Why?", "Why not?")).unwrap();
+    let changed = committed_report(root);
+    assert_eq!(
+        finding_reasons(&changed),
+        [Reason::OtherRecordChanged],
+        "{:?}",
+        changed.findings
+    );
 }

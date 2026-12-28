@@ -1324,6 +1324,51 @@ fn accept_uses_committed_readme_and_manifest_despite_dirty_primary_files() {
 }
 
 #[test]
+fn accept_stores_the_pinned_commit_and_blob_when_the_working_readme_is_malformed() {
+    let delivered = delivered();
+    delivered.merge_into_primary();
+    let root = delivered.primary.path();
+    let readme = root.join(README);
+    let malformed = "---\nstatus: [\n";
+    fs::write(&readme, malformed).expect("malformed working readme");
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout)
+            .expect("git output")
+            .trim()
+            .to_owned()
+    };
+    let head = git(&["rev-parse", "HEAD"]);
+    let pinned_blob = git(&["rev-parse", &format!("HEAD:{README}")]);
+    let working_blob = git(&["hash-object", README]);
+    assert_ne!(working_blob, pinned_blob);
+    let host = FakeTaskHost::default();
+    host.seed_task_state("task-1", "review", Some("run-1"));
+    let reply = call_accept(root, "task-1", "R001", &host);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let evidence = stored_acceptance(&host);
+    assert_eq!(evidence["commit"], head);
+    assert_eq!(evidence["blob"], pinned_blob);
+    assert_eq!(reply["output"]["commit"], head);
+    assert_eq!(reply["output"]["blob"], pinned_blob);
+    assert_eq!(reply["output"]["recorded"], true);
+    assert_eq!(
+        fs::read_to_string(&readme).expect("working readme"),
+        malformed
+    );
+}
+
+#[test]
 fn accept_preserves_a_preexisting_scratch_file() {
     let delivered = delivered();
     delivered.merge_into_primary();

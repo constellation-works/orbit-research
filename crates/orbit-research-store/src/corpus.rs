@@ -174,6 +174,28 @@ impl Corpus {
         }
     }
 
+    /// Working-tree records for an acceptance scope check.
+    ///
+    /// `pinned` replaces the working copy at its path. A missing or invalid
+    /// working copy of that one file is not an issue: the caller already
+    /// checked those bytes. A duplicate id is still reported, and every other
+    /// record is still read from the working tree.
+    pub(crate) fn read_records_pinning(
+        &self,
+        contract: &Contract,
+        pinned: &Record,
+    ) -> Result<BTreeMap<String, Record>> {
+        let mut read = self.read_records_lenient(contract, None)?;
+        read.issues
+            .retain(|issue| !replaced_working_copy(issue, &pinned.path));
+        read.records.insert(pinned.id.clone(), pinned.clone());
+        if read.issues.is_empty() {
+            Ok(read.records)
+        } else {
+            Err(Error::Corpus(read.issues))
+        }
+    }
+
     /// One record from its bytes: frontmatter, owner schema, ID and frozen slug.
     pub(crate) fn decode_record(
         &self,
@@ -463,6 +485,13 @@ impl Corpus {
             flawed,
         })
     }
+}
+
+/// An issue from the working copy acceptance replaced with `path`.
+///
+/// A duplicate id is a collision with another file, so it stays.
+fn replaced_working_copy(issue: &CorpusIssue, path: &str) -> bool {
+    issue.path == path && !issue.message.contains("ids must be unique")
 }
 
 /// Why a record file named by its directory entry could not be read.

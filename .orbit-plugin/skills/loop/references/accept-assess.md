@@ -35,8 +35,9 @@ is never replaced.
 
 ## Revising accepted work
 
-If the README changes after `accept`, a second `accept` conflicts on `blob` and
-`assess` refuses the stale blob. Do not edit an accepted README. Reserve a new R
+If the committed README changes after `accept`, a second `accept` conflicts on `blob` and
+`assess` refuses the stale blob. An uncommitted edit of the working copy does not: a retry
+still returns the stored acceptance. Do not edit an accepted README. Reserve a new R
 derived from the old one (`--derived-from R001`), then plan, link, run and accept that
 one, and assess the hypothesis against the new R.
 
