@@ -1,6 +1,5 @@
 //! Local operational request log. Scientific facts never live here.
 
-use fs2::FileExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fs;
@@ -10,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::corpus::Corpus;
 use crate::request_log_layout as layout;
+use crate::writer::{LockKind, LockLabel, lock_bounded};
 use crate::{Error, Result};
 
 /// The open request log; its lock is held until this value is dropped.
@@ -94,7 +94,9 @@ impl Corpus {
         layout::require_prepared(self)
     }
 
-    /// Open the request log, waiting for any other holder of its lock.
+    /// Open the request log. If another holder has its lock, wait up to the
+    /// corpus lock deadline (10 seconds by default) for it, then refuse
+    /// naming the recorded holder when one can be read.
     pub fn request_log(&self) -> Result<RequestLog> {
         self.request_log_with_open_observer(|_| {})
     }
@@ -147,8 +149,13 @@ impl Corpus {
                     )));
                 }
                 observe(&lock);
-                lock.lock_exclusive()
-                    .map_err(|error| io_context("acquire request-log lock", &lock_path, error))?;
+                lock_bounded(
+                    &lock,
+                    &lock_path,
+                    LockKind::RequestLog,
+                    LockLabel::RequestLog,
+                    self.lock_deadline,
+                )?;
                 Ok(lock)
             })();
             // An atomic preparation may have moved a lock we were waiting on,
