@@ -53,18 +53,42 @@ runs it, so the floor moved.
 
 ## Run the installed tests locally
 
-Download a release, check it against the release's
+Download the release for your platform, check it against the release's
 `orbit-checksums.txt`, and point the suites at the binary. Each suite makes its own
 HOME, Orbit root, corpus and plugin export, so nothing in your Orbit installation is
-read or changed, and it behaves the same on a developer machine and a bare runner. On
-macOS, set `TMPDIR` to a short path such as `/tmp/or` first: Orbit refuses a broker socket
-path over 103 bytes, and `e2e_v1_loop` exceeds it in the default temporary folder:
+read or changed, and it behaves the same on a developer machine and a bare runner.
+
+On macOS, the block first creates a short temporary directory and exports it as
+`TMPDIR`: Orbit refuses a broker socket path over 103 bytes, and `e2e_v1_loop`
+exceeds it in the default temporary folder. The directory must exist beforehand,
+because each suite creates its fixture directories with `TempDir::new()` under
+`TMPDIR` (`crates/orbit-research-cli/tests/common/mod.rs`), which fails when the
+directory is missing:
 
 ```sh
 v=0.63.0   # or 0.50.0
-curl --fail --location --output orbit.tar.gz \
-  https://github.com/constellation-works/orbit/releases/download/v$v/orbit-x86_64-unknown-linux-gnu.tar.gz
-mkdir orbit-$v && tar -xzf orbit.tar.gz -C orbit-$v orbit   # check the sha256 first
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64)  archive=orbit-x86_64-unknown-linux-gnu.tar.gz ;;
+  Darwin-arm64)  archive=orbit-aarch64-apple-darwin.tar.gz ;;
+  Darwin-x86_64) archive=orbit-x86_64-apple-darwin.tar.gz ;;
+  *) echo "no Orbit archive for $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
+if [ "$(uname -s)" = Darwin ]; then
+  mkdir -p /tmp/or
+  export TMPDIR=/tmp/or
+fi
+base=https://github.com/constellation-works/orbit/releases/download/v$v
+curl --fail --location --retry 3 --output "$archive" \
+  "$base/$archive"
+curl --fail --location --retry 3 --output orbit-checksums.txt \
+  "$base/orbit-checksums.txt"
+grep "  $archive\$" orbit-checksums.txt > "$archive.sha256"
+if command -v sha256sum >/dev/null; then
+  sha256sum --check "$archive.sha256"
+else
+  shasum -a 256 --check "$archive.sha256"
+fi
+mkdir "orbit-$v" && tar -xzf "$archive" -C "orbit-$v" orbit
 cargo build -p orbit-research-cli --locked
 for suite in plugin_v2 assess_installed_orbit e2e_v1_loop; do
   ORBIT_RESEARCH_TEST_ORBIT_BIN=$PWD/orbit-$v/orbit \
