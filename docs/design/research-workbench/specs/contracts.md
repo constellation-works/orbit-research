@@ -200,7 +200,10 @@ from that base, and requires:
   are reported as `unverified_inputs` and do not fail the gate;
 - every reference target exists in the checkout;
 - no record path is absent from the base (no allocated ID), no other record changed
-  or disappeared, and the whole corpus passes the checker's rules.
+  or disappeared, and the whole corpus passes the checker's rules. A badly named
+  record candidate in an owner directory (a name starting with its kind letter and
+  a digit that is not a record name) is a `corpus_invalid` finding, reported beside
+  the other findings in the same pass.
 
 Any finding replies `ok:false`. The error code is the first finding's reason
 (`research_unbound`, `record_invalid`, `section_missing`,

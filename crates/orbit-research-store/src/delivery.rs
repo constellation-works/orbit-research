@@ -218,7 +218,12 @@ impl Corpus {
         report.research_id = Some(id.clone());
         report.path = Some(reserved.path.clone());
 
-        let entries = self.record_entries(&self.contract, None)?;
+        let (entries, issues) = self.record_entries(&self.contract, None)?;
+        // A badly named entry is a finding, not a failed checkout: report it
+        // and keep checking so one pass names every problem.
+        for issue in &issues {
+            report.fail(Reason::CorpusInvalid, issue.to_string());
+        }
         let entry = entries
             .iter()
             .find(|entry| entry.path == reserved.path)
@@ -504,6 +509,24 @@ impl Corpus {
         }
         let records = match self.read_records(&self.contract, None) {
             Ok(records) => records,
+            Err(Error::Corpus(issues)) => {
+                // The entry scan already reported badly named entries as
+                // corpus findings; do not name them twice.
+                let reported: BTreeSet<String> = report
+                    .findings
+                    .iter()
+                    .filter(|finding| finding.reason == Reason::CorpusInvalid)
+                    .map(|finding| finding.message.clone())
+                    .collect();
+                let unseen: Vec<_> = issues
+                    .into_iter()
+                    .filter(|issue| !reported.contains(&issue.to_string()))
+                    .collect();
+                if !unseen.is_empty() {
+                    report.fail(Reason::CorpusInvalid, Error::Corpus(unseen).to_string());
+                }
+                return;
+            }
             Err(error) => {
                 report.fail(Reason::CorpusInvalid, error.to_string());
                 return;
