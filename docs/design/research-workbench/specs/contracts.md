@@ -2,7 +2,7 @@
 title: Canonical records and execution contracts
 owner: astra
 created_date: 2026-09-20
-updated_date: 2026-12-26
+updated_date: 2026-12-28
 status: Accepted
 type: design
 summary: Canonical records and execution contracts implementation contract.
@@ -72,6 +72,11 @@ must already exist at the worktree's HEAD as a `planned` or `running` stub, and
 the worktree's first write binds it to that R. Allocation, commits, and writes to
 any other record refuse with a typed refusal. A caller may assert the mode it
 expects; a mismatch refuses.
+
+Primary mode keeps its lock and intents in `orbit-research-writer/` inside the
+repository's common Git directory, creating it owner-only on Unix. The path must
+be an ordinary directory; a symlink or any other entry there refuses the write
+and is left as found.
 
 Both modes take an exclusive writer lock and wait at most 10 seconds for it.
 On timeout the write refuses with nothing written, and the message names the

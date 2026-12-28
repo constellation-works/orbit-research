@@ -2,6 +2,7 @@
 //! revision and assessment, plus the mode every write runs in.
 
 mod commit;
+mod journal;
 mod lock;
 
 use orbit_research_common::{Record, Snapshot};
@@ -124,8 +125,7 @@ impl<'a> Writer<'a> {
                     .into(),
             ));
         }
-        let state = common.join("orbit-research-writer");
-        fs::create_dir_all(&state)?;
+        let state = journal::journal_dir(&common)?;
         let lock = exclusive_lock(
             &state.join("lock"),
             WriteMode::Primary,

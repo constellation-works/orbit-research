@@ -1444,6 +1444,67 @@ fn a_contended_primary_write_times_out_naming_the_holder_and_succeeds_after_rele
 
 #[cfg(unix)]
 #[test]
+fn primary_writer_requires_an_ordinary_journal_directory() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let temp = hypothesis_fixture();
+    let corpus = Corpus::open(temp.path()).unwrap();
+    let old = blob(&corpus, "H001");
+    let head = git(temp.path(), &["rev-parse", "HEAD"]);
+    let journal = temp.path().join(".git/orbit-research-writer");
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep"), b"existing").unwrap();
+    let edit = Edit {
+        title: Some("Sharper claim".into()),
+        ..Edit::default()
+    };
+    let assert_refused = || {
+        for error in [
+            corpus
+                .reserve("journal", "Q", "Journal", "body", vec![], vec![])
+                .unwrap_err(),
+            corpus.revise("H001", &old, &edit).unwrap_err(),
+            corpus
+                .assess("H001", &old, &assessment("inconclusive"), |_| Ok(()))
+                .unwrap_err(),
+        ] {
+            assert!(matches!(error, Error::Refused(_)), "{error:?}");
+            assert!(
+                error.to_string().contains("not an ordinary directory"),
+                "{error}"
+            );
+        }
+        assert_eq!(git(temp.path(), &["rev-parse", "HEAD"]), head);
+        assert!(git(temp.path(), &["status", "--porcelain"]).is_empty());
+    };
+
+    symlink(outside.path(), &journal).unwrap();
+    assert_refused();
+    assert_eq!(fs::read_link(&journal).unwrap(), outside.path());
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 1);
+    assert_eq!(fs::read(outside.path().join("keep")).unwrap(), b"existing");
+
+    fs::remove_file(&journal).unwrap();
+    let missing = outside.path().join("missing");
+    symlink(&missing, &journal).unwrap();
+    assert_refused();
+    assert!(!missing.exists());
+
+    fs::remove_file(&journal).unwrap();
+    fs::write(&journal, b"existing").unwrap();
+    assert_refused();
+    assert_eq!(fs::read(&journal).unwrap(), b"existing");
+
+    fs::remove_file(&journal).unwrap();
+    reserve_q(&corpus, "journal", "Journal", "body");
+    assert_eq!(
+        fs::metadata(&journal).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn atomic_replace_refuses_symlink_without_touching_target() {
     use std::os::unix::fs::symlink;
 

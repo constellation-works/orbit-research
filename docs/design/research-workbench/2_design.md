@@ -2,7 +2,7 @@
 title: Research Application — Design
 owner: codex
 created_date: 2026-09-20
-updated_date: 2026-12-05
+updated_date: 2026-12-28
 status: Draft
 feature: research-workbench
 doc_role: design
@@ -101,6 +101,8 @@ reopening the writer handle.
 for both reservation and question revision. Public operations prepare a canonical
 record; the writer persists the intent, applies owned files, validates, stages,
 commits and persists the receipt. New requests require a clean primary checkout.
+`writer/journal.rs` verifies the primary journal directory before the lock or any
+intent is used; see the [write contract](specs/contracts.md#writes-and-recovery).
 
 `writer/lock.rs` bounds lock acquisition for this writer and the worktree writer
 by polling a non-blocking OS lock to a 10-second deadline. The holder writes a
