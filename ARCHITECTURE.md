@@ -293,6 +293,7 @@ job's default `base_branch` holds whatever `init.defaultBranch` says.
 primary-mode transaction behind create, capture, revise and assess. `revise` and
 `revise_question` keep every field the caller omits (`tags: []` clears the tags);
 a write that leaves the record as it was makes no commit and reports `changed: false`.
+`writer/lock.rs` is the bounded lock both write modes take, with its advisory holder record.
 `worktree.rs` owns worktree mode: in a linked run worktree it writes only the
 reserved R (README and `data/manifest.json`), never allocates IDs and never
 commits. It keeps its lock and the binding to that one R under the worktree's

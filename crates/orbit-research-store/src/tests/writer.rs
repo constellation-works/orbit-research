@@ -1,13 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 use std::{fs, thread};
 use tempfile::TempDir;
 
 use crate::Error;
 use crate::corpus::Corpus;
 use crate::edit::{Assessment, Edit};
-use crate::writer::WriteOutcome;
+use crate::writer::{WriteMode, WriteOutcome};
 
 const SCHEMA: &[u8] = include_bytes!("fixtures/schema.json");
 
@@ -1367,14 +1368,78 @@ fn writer_lock_rejects_symlinks_and_creates_private_regular_files() {
     let target = temp.path().join("outside");
     let link = temp.path().join("lock");
     symlink(&target, &link).unwrap();
-    assert!(crate::writer::exclusive_lock(&link).is_err());
+    assert!(lock_at(&link).is_err());
     assert!(!target.exists());
     std::fs::remove_file(&link).unwrap();
-    let lock = crate::writer::exclusive_lock(&link).unwrap();
+    let lock = lock_at(&link).unwrap();
     assert!(lock.metadata().unwrap().is_file());
     assert_eq!(lock.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     drop(lock);
-    assert!(crate::writer::exclusive_lock(temp.path()).is_err());
+    assert!(lock_at(temp.path()).is_err());
+
+    // A second name for someone else's file is locked but never written.
+    fs::write(&target, b"keep").unwrap();
+    fs::remove_file(&link).unwrap();
+    fs::hard_link(&target, &link).unwrap();
+    drop(lock_at(&link).unwrap());
+    assert_eq!(fs::read(&target).unwrap(), b"keep");
+}
+
+#[cfg(unix)]
+fn lock_at(path: &Path) -> crate::Result<fs::File> {
+    crate::writer::exclusive_lock(path, WriteMode::Primary, crate::writer::LOCK_DEADLINE)
+}
+
+#[test]
+fn a_contended_primary_write_times_out_naming_the_holder_and_succeeds_after_release() {
+    let temp = hypothesis_fixture();
+    let mut corpus = Corpus::open(temp.path()).unwrap();
+    assert_eq!(corpus.lock_deadline, crate::writer::LOCK_DEADLINE);
+    corpus.lock_deadline = Duration::from_millis(30);
+    let old = blob(&corpus, "H001");
+    let head = git(temp.path(), &["rev-parse", "HEAD"]);
+    let state = temp.path().join(".git/orbit-research-writer");
+    fs::create_dir_all(&state).unwrap();
+    let holder =
+        crate::writer::exclusive_lock(&state.join("lock"), WriteMode::Primary, Duration::ZERO)
+            .unwrap();
+    let entries = || fs::read_dir(&state).unwrap().count();
+    let saved = entries();
+    let edit = Edit {
+        title: Some("Sharper claim".into()),
+        ..Edit::default()
+    };
+    let reserve = || corpus.reserve("held", "Q", "Held", "body", vec![], vec![]);
+    let revise = || corpus.revise("H001", &old, &edit);
+    let assess = || corpus.assess("H001", &old, &assessment("inconclusive"), |_| Ok(()));
+
+    for error in [
+        reserve().unwrap_err(),
+        revise().unwrap_err(),
+        corpus
+            .revise_question("H001", &old, Some("Other"), None, None)
+            .unwrap_err(),
+        assess().unwrap_err(),
+    ] {
+        assert!(matches!(error, Error::Refused(_)), "{error:?}");
+        let message = error.to_string();
+        assert!(message.contains("after waiting 30ms"), "{message}");
+        assert!(message.contains("Retry the same request"), "{message}");
+        // Windows denies reads of a locked file, so the record is unix-only.
+        #[cfg(unix)]
+        assert!(
+            message.contains(&format!("process {} (primary write)", std::process::id())),
+            "{message}"
+        );
+    }
+    assert_eq!(git(temp.path(), &["rev-parse", "HEAD"]), head);
+    assert!(git(temp.path(), &["status", "--porcelain"]).is_empty());
+    assert_eq!(entries(), saved, "no intent saved");
+
+    drop(holder);
+    assert!(!reserve().unwrap().replayed);
+    assert!(reserve().unwrap().replayed);
+    assert!(git(temp.path(), &["status", "--porcelain"]).is_empty());
 }
 
 #[cfg(unix)]

@@ -1,6 +1,7 @@
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 use tempfile::TempDir;
 
 use super::writer::{fixture, git};
@@ -269,4 +270,35 @@ fn the_writer_keeps_its_state_out_of_the_worktrees_git_directory() {
             .join(".orbit/tmp/orbit-research/writer.lock")
             .is_file()
     );
+}
+
+#[test]
+fn a_contended_worktree_write_times_out_naming_the_holder_and_succeeds_after_release() {
+    let run = run();
+    let mut corpus = Corpus::open(&run.linked).unwrap();
+    corpus.lock_deadline = Duration::from_millis(30);
+    let old = blob(&corpus, "R001");
+    // The first write creates the state directory the lock lives in.
+    let lock = run.linked.join(".orbit/tmp/orbit-research/writer.lock");
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    fs::write(lock.with_file_name(".gitignore"), "*\n").unwrap();
+    let holder = crate::writer::exclusive_lock(&lock, WriteMode::Worktree, Duration::ZERO).unwrap();
+
+    let error = corpus.revise("R001", &old, &result()).unwrap_err();
+    assert!(matches!(error, Error::Refused(_)), "{error:?}");
+    let message = error.to_string();
+    assert!(message.contains("after waiting 30ms"), "{message}");
+    // Windows denies reads of a locked file, so the record is unix-only.
+    #[cfg(unix)]
+    assert!(
+        message.contains(&format!("process {} (worktree write)", std::process::id())),
+        "{message}"
+    );
+    assert_eq!(blob(&corpus, "R001"), old);
+    assert!(git(&run.linked, &["status", "--porcelain"]).is_empty());
+    assert!(!lock.with_file_name("reserved").exists());
+
+    drop(holder);
+    let outcome = corpus.revise("R001", &old, &result()).unwrap();
+    assert!(matches!(outcome, WriteOutcome::Worktree(write) if write.changed));
 }

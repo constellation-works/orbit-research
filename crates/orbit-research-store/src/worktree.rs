@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::corpus::Corpus;
 use crate::edit::Edit;
-use crate::writer::{atomic_write, exclusive_lock, refuse_unsafe_path, safe_create_dirs};
+use crate::writer::{
+    WriteMode, atomic_write, exclusive_lock, refuse_unsafe_path, safe_create_dirs,
+};
 use crate::{Error, Result, edit, record};
 
 /// Where the writer keeps its lock and binding, relative to the worktree root.
@@ -50,7 +52,11 @@ impl Corpus {
         if !ignore.exists() {
             atomic_write(&ignore, b"*\n", false)?;
         }
-        let _lock = exclusive_lock(&state.join("writer.lock"))?;
+        let _lock = exclusive_lock(
+            &state.join("writer.lock"),
+            WriteMode::Worktree,
+            self.lock_deadline,
+        )?;
         self.require_open_schema()?;
         let head = self.committed_snapshot()?;
         let reserved = head

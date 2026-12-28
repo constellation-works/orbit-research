@@ -37,6 +37,8 @@ struct LenientRead {
 pub struct Corpus {
     root: PathBuf,
     pub(crate) contract: Contract,
+    /// How long a write through this corpus waits for the writer lock.
+    pub(crate) lock_deadline: std::time::Duration,
 }
 
 impl Corpus {
@@ -76,7 +78,11 @@ impl Corpus {
             })?;
         let contract = Contract::from_bytes(&schema_bytes)
             .map_err(|error| in_file(error, &schema_path.display().to_string()))?;
-        let corpus = Self { root, contract };
+        let corpus = Self {
+            root,
+            contract,
+            lock_deadline: crate::writer::LOCK_DEADLINE,
+        };
         corpus.ensure_repository()?;
         Ok(corpus)
     }
@@ -124,6 +130,7 @@ impl Corpus {
                 Self {
                     root: self.root.clone(),
                     contract,
+                    lock_deadline: self.lock_deadline,
                 },
                 snapshot,
             ))

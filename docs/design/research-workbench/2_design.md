@@ -102,6 +102,11 @@ for both reservation and question revision. Public operations prepare a canonica
 record; the writer persists the intent, applies owned files, validates, stages,
 commits and persists the receipt. New requests require a clean primary checkout.
 
+`writer/lock.rs` bounds lock acquisition for this writer and the worktree writer
+by polling a non-blocking OS lock to a 10-second deadline. The holder writes a
+diagnostic record into the lock file after acquiring it; see the
+[write contract](specs/contracts.md#writes-and-recovery).
+
 Creation retains the caller's request key. Revision derives its retry identity
 from record ID, expected blob and the requested title/body/tags. The persisted
 revision intent includes original and intended bytes. A retry may encounter the
