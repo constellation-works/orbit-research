@@ -6,10 +6,9 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
-use crate::corpus::{Corpus, Record, RecordEntry, Snapshot};
+use crate::corpus::{Corpus, Record, RecordEntry, Snapshot, read_regular};
 use crate::validation::validate_records;
 use crate::worktree::binding_path;
 use crate::{Error, Result, edit, git, record};
@@ -289,8 +288,13 @@ impl Corpus {
         report: &mut DeliveryReport,
     ) -> Result<Option<String>> {
         let binding = binding_path(self.root());
-        let bound = match fs::read_to_string(&binding) {
-            Ok(bound) => Some(bound.trim().to_owned()),
+        let bound = match read_regular(&binding) {
+            Ok(bytes) => Some(
+                String::from_utf8(bytes)
+                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
+                    .trim()
+                    .to_owned(),
+            ),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };

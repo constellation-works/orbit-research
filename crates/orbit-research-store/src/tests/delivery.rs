@@ -3,6 +3,8 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
 
+#[cfg(unix)]
+use super::worktree::{BINDING_SECRET, symlinked_binding};
 use super::worktree::{Run, blob, result, run};
 use super::writer::git;
 use crate::Error;
@@ -707,4 +709,17 @@ fn read_records_lenient_reports_a_duplicate_id_when_the_pinned_working_copy_is_u
         ),
         "{message}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn validate_refuses_a_symlinked_binding_without_quoting_its_target() {
+    let run = run();
+    symlinked_binding(&run);
+    let error = Corpus::open(&run.linked)
+        .unwrap()
+        .validate_delivery(&EXPECTED)
+        .unwrap_err();
+    let message = error.to_string();
+    assert!(!message.contains(BINDING_SECRET), "{message}");
 }

@@ -10,6 +10,10 @@ use crate::corpus::Corpus;
 use crate::edit::{Assessment, Edit, OrbitLink};
 use crate::writer::{WriteMode, WriteOutcome};
 
+/// Marker held by a symlinked binding's target; a refusal must never quote it.
+#[cfg(unix)]
+pub(super) const BINDING_SECRET: &str = "symlink-target-secret-42741";
+
 /// A primary corpus with Q001 and two reserved R stubs, plus a linked run worktree.
 pub(super) struct Run {
     pub(super) primary: TempDir,
@@ -53,6 +57,18 @@ pub(super) fn run() -> Run {
         _parent: parent,
         linked,
     }
+}
+
+/// Plant a symlinked writer binding pointing at a target holding the marker.
+#[cfg(unix)]
+pub(super) fn symlinked_binding(run: &Run) {
+    use std::os::unix::fs::symlink;
+
+    let target = run.primary.path().join("binding-target");
+    fs::write(&target, format!("R999-{BINDING_SECRET}\n")).unwrap();
+    let binding = crate::worktree::binding_path(&run.linked);
+    fs::create_dir_all(binding.parent().unwrap()).unwrap();
+    symlink(&target, &binding).unwrap();
 }
 
 pub(super) fn blob(corpus: &Corpus, id: &str) -> String {
@@ -301,4 +317,21 @@ fn a_contended_worktree_write_times_out_naming_the_holder_and_succeeds_after_rel
     drop(holder);
     let outcome = corpus.revise("R001", &old, &result()).unwrap();
     assert!(matches!(outcome, WriteOutcome::Worktree(write) if write.changed));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_binding_is_refused_without_quoting_its_target() {
+    let run = run();
+    symlinked_binding(&run);
+    let corpus = Corpus::open(&run.linked).unwrap();
+    let error = corpus
+        .revise("R001", &blob(&corpus, "R001"), &result())
+        .unwrap_err();
+    let message = error.to_string();
+    assert!(!message.contains(BINDING_SECRET), "{message}");
+    assert!(
+        git(&run.linked, &["status", "--porcelain"]).is_empty(),
+        "refused write left changes"
+    );
 }
