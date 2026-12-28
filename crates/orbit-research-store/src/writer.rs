@@ -18,7 +18,7 @@ use crate::edit::{Assessment, Edit};
 use crate::worktree::WorktreeWrite;
 use crate::{Error, Result, edit, record};
 
-pub(crate) use lock::{LOCK_DEADLINE, exclusive_lock};
+pub(crate) use lock::{LOCK_DEADLINE, LockKind, LockLabel, exclusive_lock, lock_bounded};
 pub use orbit_research_common::Reservation;
 
 /// Dirty paths listed in a refusal before `+N more`.

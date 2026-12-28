@@ -296,6 +296,72 @@ fn request_log_refuses_a_replaced_lock_after_opening_its_descriptor() {
     );
 }
 
+#[test]
+fn a_contended_request_log_times_out_naming_the_holder_and_succeeds_after_release() {
+    use std::time::Instant;
+
+    let temp = fixture();
+    let root = temp.path();
+    let old = legacy(root);
+    let lock_path = old.join("lock");
+    let mut corpus = Corpus::open(root).expect("corpus");
+    assert_eq!(corpus.lock_deadline, crate::writer::LOCK_DEADLINE);
+    corpus.lock_deadline = Duration::from_millis(30);
+    let holder = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .expect("holder lock descriptor");
+    crate::writer::lock_bounded(
+        &holder,
+        &lock_path,
+        crate::writer::LockKind::RequestLog,
+        crate::writer::LockLabel::RequestLog,
+        Duration::ZERO,
+    )
+    .expect("holder acquires request-log lock");
+
+    let started = Instant::now();
+    let error = corpus
+        .request_log()
+        .err()
+        .expect("contended request log refuses");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "opening blocked past its deadline"
+    );
+    assert!(matches!(error, Error::Refused(_)), "{error:?}");
+    let message = error.to_string();
+    assert!(message.contains("request-log lock"), "{message}");
+    assert!(message.contains("after waiting 30ms"), "{message}");
+    assert!(
+        message.contains(&format!(
+            "process {} (request-log open)",
+            std::process::id()
+        )),
+        "{message}"
+    );
+    assert!(
+        message.contains("Retry opening the request log"),
+        "{message}"
+    );
+    assert_eq!(
+        fs::read(old.join(format!("{KEY}.json"))).expect("unchanged original receipt"),
+        BYTES
+    );
+
+    drop(holder);
+    let log = corpus
+        .request_log()
+        .expect("request log opens after release");
+    assert!(
+        log.read::<Value>(KEY)
+            .expect("read after release")
+            .expect("entry after release")["task_id"]
+            .is_null()
+    );
+}
+
 fn bytes(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     fn collect(path: &Path, values: &mut BTreeMap<PathBuf, Vec<u8>>) {
         let metadata = fs::symlink_metadata(path).expect("fixture entry metadata");

@@ -37,7 +37,7 @@ struct LenientRead {
 pub struct Corpus {
     root: PathBuf,
     pub(crate) contract: Contract,
-    /// How long a write through this corpus waits for the writer lock.
+    /// How long a write or request-log open through this corpus waits for its lock.
     pub(crate) lock_deadline: std::time::Duration,
 }
 
