@@ -149,8 +149,11 @@ impl Corpus {
     }
 
     /// Validate the accepted record and manifest from the same committed HEAD
-    /// that is recorded in the acceptance evidence. Local input bytes remain
-    /// optional working-tree evidence, as in delivery validation.
+    /// that is recorded in the acceptance evidence. The scope check uses that
+    /// pinned README, so a malformed or missing working copy of it is not a
+    /// finding. Other records are still read from the working tree. Local
+    /// input bytes remain optional working-tree evidence, as in delivery
+    /// validation.
     pub fn validate_committed_delivery(&self, expected: &Expected<'_>) -> Result<DeliveryReport> {
         let head = self.head_commit()?;
         self.validate_at(expected, &head, true)
@@ -275,7 +278,7 @@ impl Corpus {
             report,
         );
         self.check_lineage(&record, &entries, report);
-        self.check_scope(&head.records, &record, &entries, report);
+        self.check_scope(&head.records, &record, &entries, committed_target, report);
         Ok(())
     }
 
@@ -472,11 +475,16 @@ impl Corpus {
 
     /// Nothing but the research record changed: no allocated IDs, no other
     /// record edited or removed, and the whole corpus still passes the checker.
+    ///
+    /// When `committed_target` is set, `record` is the pinned README already
+    /// checked above. Scope uses those bytes for that path. Every other record
+    /// is still read from the working tree.
     fn check_scope(
         &self,
         head: &[Record],
         record: &Record,
         entries: &[RecordEntry],
+        committed_target: bool,
         report: &mut DeliveryReport,
     ) {
         let committed: BTreeMap<&str, &Record> = head
@@ -507,7 +515,12 @@ impl Corpus {
         if !clean {
             return;
         }
-        let records = match self.read_records(&self.contract, None) {
+        let read = if committed_target {
+            self.read_records_pinning(&self.contract, record)
+        } else {
+            self.read_records(&self.contract, None)
+        };
+        let records = match read {
             Ok(records) => records,
             Err(Error::Corpus(issues)) => {
                 // The entry scan already reported badly named entries as
