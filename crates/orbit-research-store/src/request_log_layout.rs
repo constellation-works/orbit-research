@@ -1,16 +1,16 @@
 //! Explicit, atomic transition from Git metadata to ignored shared state.
 
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::corpus::Corpus;
 use crate::git::read;
+use crate::writer::{LockKind, LockLabel, lock_bounded};
 use crate::{Error, Result};
 
 pub(crate) const STATE_PATH: &str = "_data/orbit-research-operations";
@@ -24,6 +24,11 @@ const MARKER: &[u8] =
 
 /// Name of the scratch directory the plugin's `accept` stages artifacts in.
 const SCRATCH_DIR: &str = ".orbit-research-tmp";
+
+/// How long preparation waits for the request-storage lock before refusing
+/// and naming the recorded holder. The five-second bound predates
+/// `lock_bounded`; only the diagnostics change.
+const PREPARE_LOCK_DEADLINE: Duration = Duration::from_secs(5);
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -271,6 +276,16 @@ pub(crate) fn prepare_with_exchange(
     path: &Path,
     exchange_entries: impl FnOnce(&Path, &Path) -> Result<()>,
 ) -> Result<Value> {
+    prepare_with_exchange_and_deadline(path, exchange_entries, PREPARE_LOCK_DEADLINE)
+}
+
+/// `prepare_with_exchange` with an explicit lock deadline, so contention
+/// tests refuse in milliseconds rather than waiting out the production bound.
+pub(crate) fn prepare_with_exchange_and_deadline(
+    path: &Path,
+    exchange_entries: impl FnOnce(&Path, &Path) -> Result<()>,
+    lock_deadline: Duration,
+) -> Result<Value> {
     let corpus = Corpus::open(path)?;
     let initial = paths(&corpus)?;
     if corpus.root() != initial.primary {
@@ -310,7 +325,7 @@ pub(crate) fn prepare_with_exchange(
     }
     let initial = location(&corpus)?;
     if initial.prepared {
-        let _lock = locked(&initial.root.join("lock"))?;
+        let _lock = locked(&initial.root.join("lock"), lock_deadline)?;
         let current = location(&corpus)?;
         if !current.prepared {
             return Err(Error::Refused(
@@ -355,7 +370,7 @@ pub(crate) fn prepare_with_exchange(
         }
     }
     create_directory(&initial.legacy)?;
-    let lock = locked(&initial.legacy.join("lock"))?;
+    let lock = locked(&initial.legacy.join("lock"), lock_deadline)?;
     // Another preparer may have exchanged the directory while this descriptor
     // waited. It is still the same lock inode, now in the prepared directory.
     let current = location(&corpus)?;
@@ -585,7 +600,7 @@ fn open_read_file(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-fn locked(path: &Path) -> Result<File> {
+fn locked(path: &Path, deadline: Duration) -> Result<File> {
     no_symlinks(path)?;
     match fs::symlink_metadata(path) {
         Ok(metadata) if !metadata.is_file() => {
@@ -611,23 +626,14 @@ fn locked(path: &Path) -> Result<File> {
             "Request-storage lock is not an ordinary file".into(),
         ));
     }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match lock.try_lock_exclusive() {
-            Ok(()) => return Ok(lock),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
-                    return Err(Error::Refused(
-                        "Request storage is busy; retry preparation after \
-                        active link operations finish"
-                            .into(),
-                    ));
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
+    lock_bounded(
+        &lock,
+        path,
+        LockKind::RequestStoragePreparation,
+        LockLabel::RequestStoragePreparation,
+        deadline,
+    )?;
+    Ok(lock)
 }
 
 fn marker(path: &Path) -> Result<OwnedMarker> {

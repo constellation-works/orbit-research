@@ -161,8 +161,11 @@ legacy journal and requires both transports to refuse linking before any task
 is created, with the explicit preparation command.
 
 Preparation preserves
-existing receipt and lock bytes; subsequent linking and retries leave the
-scientific commit unchanged and Git status clean. `validate` must refuse without
+existing receipt bytes and the lock file itself (the same inode, moved to
+`_data/orbit-research-operations/`); the lock's advisory holder record is
+rewritten on each open, so its bytes are not part of that preservation.
+Subsequent linking and retries leave the scientific commit unchanged and
+Git status clean. `validate` must refuse without
 job context; `accept` must refuse a task that has not delivered. CLI calls use
 Orbit's explicit operator override and MCP uses its operator session.
 

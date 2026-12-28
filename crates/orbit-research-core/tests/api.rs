@@ -264,6 +264,8 @@ fn preparation_preserves_pending_intents_and_confirmed_task_links() {
     app.link_confirm("confirmed-request", "task-original")
         .expect("legacy confirmation");
     let old = temp.path().join(".git/orbit-research-operations");
+    use std::os::unix::fs::MetadataExt;
+    let lock_inode = fs::metadata(old.join("lock")).expect("legacy lock").ino();
     let originals = fs::read_dir(&old)
         .expect("legacy files")
         .map(|entry| {
@@ -279,8 +281,18 @@ fn preparation_preserves_pending_intents_and_confirmed_task_links() {
     assert_eq!(prepared["changed"], true);
     let new = temp.path().join("_data/orbit-research-operations");
     for (name, bytes) in originals {
+        // Preparation records its advisory holder in the lock file; those
+        // bytes are diagnostic JSON rewritten on every open. The lock file
+        // itself must move unchanged, which the inode check below proves.
+        if name.to_str() == Some("lock") {
+            continue;
+        }
         assert_eq!(fs::read(new.join(name)).expect("moved bytes"), bytes);
     }
+    assert_eq!(
+        fs::metadata(new.join("lock")).expect("moved lock").ino(),
+        lock_inode
+    );
     let recalled = app
         .link_intent("pending-request", "R001", None)
         .expect("recall uncertain outcome");
