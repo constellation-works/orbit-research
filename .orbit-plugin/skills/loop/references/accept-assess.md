@@ -3,9 +3,10 @@
 ## `accept`
 
 `accept` takes `task_id` and `research_id`. It reads the task's status and run from
-Orbit, re-runs the `validate` checks on the published commit of the corpus, and stores
-`research-acceptance.json` on the task: record id, README blob, commit, input digests
-and run id.
+Orbit, re-runs the `validate` checks with the README and manifest from the same
+pinned HEAD commit, and stores `research-acceptance.json` on the task: record id,
+README blob, commit, input digests and run id. Other checkout checks still use the
+working tree; local input bytes, when present, are checked there too.
 
 `artifact_digests` contains only hashes computed from bytes available during
 acceptance. `declared_input_digests` records local inputs’ manifest declarations, which are

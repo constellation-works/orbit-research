@@ -143,12 +143,33 @@ impl Corpus {
     /// read, not that the record failed.
     pub fn validate_delivery(&self, expected: &Expected<'_>) -> Result<DeliveryReport> {
         let base = git::read::delivery_base(self.root())?;
-        let (gate, base) = self.pinned(&base)?;
+        self.validate_at(expected, &base, false)
+    }
+
+    /// Validate the accepted record and manifest from the same committed HEAD
+    /// that is recorded in the acceptance evidence. Local input bytes remain
+    /// optional working-tree evidence, as in delivery validation.
+    pub fn validate_committed_delivery(&self, expected: &Expected<'_>) -> Result<DeliveryReport> {
+        let head = self.head_commit()?;
+        self.validate_at(expected, &head, true)
+    }
+
+    fn validate_at(
+        &self,
+        expected: &Expected<'_>,
+        revision: &str,
+        committed_target: bool,
+    ) -> Result<DeliveryReport> {
+        let (gate, base) = self.pinned(revision)?;
         let mut report = DeliveryReport {
             research_id: None,
             path: None,
             blob: None,
-            revision: self.head_commit()?,
+            revision: if committed_target {
+                base.revision.clone()
+            } else {
+                self.head_commit()?
+            },
             findings: Vec::new(),
             unverified_inputs: Vec::new(),
             artifact_digests: BTreeMap::new(),
@@ -163,7 +184,7 @@ impl Corpus {
                 ),
             );
         }
-        gate.check_delivery(expected, &base, &mut report)?;
+        gate.check_delivery(expected, &base, committed_target, &mut report)?;
         Ok(report)
     }
 
@@ -172,6 +193,7 @@ impl Corpus {
         &self,
         expected: &Expected<'_>,
         head: &Snapshot,
+        committed_target: bool,
         report: &mut DeliveryReport,
     ) -> Result<()> {
         let Some(id) = self.delivered_id(expected, report)? else {
@@ -199,8 +221,15 @@ impl Corpus {
             .iter()
             .find(|entry| entry.path == reserved.path)
             .cloned();
+        let target_bytes = |path: &str| {
+            if committed_target {
+                git::read::committed_bytes(self.root(), &head.revision, path)
+            } else {
+                self.working_bytes(path)
+            }
+        };
         let record = match entry.as_ref().map(|entry| {
-            self.working_bytes(&entry.path)
+            target_bytes(&entry.path)
                 .and_then(|bytes| self.decode_record(&self.contract, entry, &bytes))
         }) {
             Some(Ok(record)) => record,
@@ -213,7 +242,7 @@ impl Corpus {
                 );
                 // The sections need only a readable body, so report them in the same pass.
                 if let Some(entry) = &entry
-                    && let Ok(bytes) = self.working_bytes(&entry.path)
+                    && let Ok(bytes) = target_bytes(&entry.path)
                     && let Ok(text) = std::str::from_utf8(&bytes)
                     && let Ok((_, body)) = record::parse(&entry.path, text)
                 {
@@ -233,7 +262,11 @@ impl Corpus {
 
         self.check_sections(&record.path, &record.body, report);
         check_provenance(&record, expected, report);
-        self.check_manifest(&record, report);
+        self.check_manifest(
+            &record,
+            committed_target.then_some(head.revision.as_str()),
+            report,
+        );
         self.check_lineage(&record, &entries, report);
         self.check_scope(&head.records, &record, &entries, report);
         Ok(())
@@ -314,7 +347,7 @@ impl Corpus {
     }
 
     /// `data/manifest.json` is valid and every local input matches its digest.
-    fn check_manifest(&self, record: &Record, report: &mut DeliveryReport) {
+    fn check_manifest(&self, record: &Record, revision: Option<&str>, report: &mut DeliveryReport) {
         let Some(directory) = record.path.strip_suffix("/README.md") else {
             report.fail(
                 Reason::ManifestInvalid,
@@ -323,8 +356,11 @@ impl Corpus {
             return;
         };
         let manifest_path = format!("{directory}/data/manifest.json");
-        let manifest = match self
-            .working_bytes(&manifest_path)
+        let manifest_bytes = match revision {
+            Some(revision) => git::read::committed_bytes(self.root(), revision, &manifest_path),
+            None => self.working_bytes(&manifest_path),
+        };
+        let manifest = match manifest_bytes
             .and_then(|bytes| Ok(serde_json::from_slice::<Value>(&bytes)?))
             .and_then(|manifest| edit::check_manifest(&self.contract, &manifest).map(|()| manifest))
         {

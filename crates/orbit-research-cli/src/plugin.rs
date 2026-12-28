@@ -900,7 +900,7 @@ fn accept_output(input: Value, workspace_root: &Path, host: &dyn TaskHost) -> Va
         );
     };
     let report = match Research::open(workspace_root).and_then(|research| {
-        research.validate_delivery(&Expected {
+        research.validate_committed_delivery(&Expected {
             research_id: Some(&input.research_id),
             task,
             run,
