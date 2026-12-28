@@ -82,13 +82,11 @@ curl --fail --location --retry 3 --output "$archive" \
   "$base/$archive"
 curl --fail --location --retry 3 --output orbit-checksums.txt \
   "$base/orbit-checksums.txt"
-grep "  $archive\$" orbit-checksums.txt > "$archive.sha256"
-if command -v sha256sum >/dev/null; then
-  sha256sum --check "$archive.sha256"
-else
-  shasum -a 256 --check "$archive.sha256"
-fi
-mkdir "orbit-$v" && tar -xzf "$archive" -C "orbit-$v" orbit
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+# Nothing is unpacked unless the archive is listed and its checksum matches.
+grep "  $archive\$" orbit-checksums.txt > "$archive.sha256" &&
+  sha256 --check "$archive.sha256" &&
+  mkdir "orbit-$v" && tar -xzf "$archive" -C "orbit-$v" orbit
 cargo build -p orbit-research-cli --locked
 for suite in plugin_v2 assess_installed_orbit e2e_v1_loop; do
   ORBIT_RESEARCH_TEST_ORBIT_BIN=$PWD/orbit-$v/orbit \
