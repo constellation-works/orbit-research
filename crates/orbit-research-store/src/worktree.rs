@@ -3,6 +3,7 @@
 //! IDs, commits, or touches any other record.
 
 use serde::Serialize;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::corpus::{Corpus, read_regular};
@@ -72,16 +73,7 @@ impl Corpus {
                 ))
             })?;
         let binding = binding_path(self.root());
-        let bound = match read_regular(&binding) {
-            Ok(bytes) => Some(
-                String::from_utf8(bytes)
-                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
-                    .trim()
-                    .to_owned(),
-            ),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error.into()),
-        };
+        let bound = read_binding(self.root())?;
         if let Some(bound) = &bound
             && bound != id
         {
@@ -162,4 +154,36 @@ fn is_changed(changed: &bool) -> bool {
 /// The file naming the one reserved R this worktree's writer is bound to.
 pub(crate) fn binding_path(root: &Path) -> PathBuf {
     root.join(STATE_DIR).join(BINDING)
+}
+
+/// The research ID this worktree's writer is bound to, or `None` when no
+/// binding exists. Every directory from the worktree root down to the binding
+/// is checked with `symlink_metadata` before the binding is opened: a missing
+/// one means there is no binding, and a link or a non-directory is refused, so
+/// the read stays inside the worktree and quotes nothing from outside it.
+pub(crate) fn read_binding(root: &Path) -> Result<Option<String>> {
+    let mut state = root.to_path_buf();
+    for part in Path::new(STATE_DIR).components() {
+        state.push(part);
+        match fs::symlink_metadata(&state) {
+            Ok(meta) if meta.file_type().is_dir() => (),
+            Ok(_) => {
+                return Err(Error::Invalid(
+                    "Worktree writer state path contains a symlink or non-directory".into(),
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    match read_regular(&state.join(BINDING)) {
+        Ok(bytes) => Ok(Some(
+            String::from_utf8(bytes)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
+                .trim()
+                .to_owned(),
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }

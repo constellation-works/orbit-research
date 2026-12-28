@@ -320,7 +320,9 @@ history left the primary checkout's (their merge base); in the primary checkout
 it is HEAD. The owner schema and the other records are read from the base, so a
 schema edited in the worktree is the `contract_changed` finding and a change the
 run committed itself is still reported. Any finding fails the gate. It reads Git in-process
-(including the writer's binding under the worktree's `.orbit/tmp/`) and
+(including the writer's binding under the worktree's `.orbit/tmp/`, after checking with
+`symlink_metadata` that each directory on that path is an ordinary directory; a link or
+non-directory there is refused, and a missing one means no binding) and
 writes nothing, so the sandboxed plugin can run it. Request correlation and
 initial workspace scaffolding remain in `request_log.rs` and `workspace.rs`.
 `request_log_layout.rs` owns the versioned shared-state layout and its explicit transition.

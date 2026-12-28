@@ -8,9 +8,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::corpus::{Corpus, Record, RecordEntry, Snapshot, read_regular};
+use crate::corpus::{Corpus, Record, RecordEntry, Snapshot};
 use crate::validation::validate_records;
-use crate::worktree::binding_path;
+use crate::worktree::read_binding;
 use crate::{Error, Result, edit, git, record};
 
 /// Why a delivered research record fails the gate. Serialized as the plugin
@@ -287,17 +287,7 @@ impl Corpus {
         expected: &Expected<'_>,
         report: &mut DeliveryReport,
     ) -> Result<Option<String>> {
-        let binding = binding_path(self.root());
-        let bound = match read_regular(&binding) {
-            Ok(bytes) => Some(
-                String::from_utf8(bytes)
-                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
-                    .trim()
-                    .to_owned(),
-            ),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error.into()),
-        };
+        let bound = read_binding(self.root())?;
         Ok(match (expected.research_id, bound) {
             (Some(id), Some(bound)) if id != bound => {
                 report.fail(

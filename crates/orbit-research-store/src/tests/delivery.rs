@@ -723,3 +723,47 @@ fn validate_refuses_a_symlinked_binding_without_quoting_its_target() {
     let message = error.to_string();
     assert!(!message.contains(BINDING_SECRET), "{message}");
 }
+
+#[cfg(unix)]
+#[test]
+fn validate_refuses_a_binding_below_a_linked_directory_without_quoting_it() {
+    use std::os::unix::fs::symlink;
+
+    // Each case links one component of the binding's path to the same path
+    // outside the worktree, whose binding file holds the marker.
+    for linked in [".orbit", ".orbit/tmp", ".orbit/tmp/orbit-research"] {
+        let run = run();
+        let outside = run.primary.path().join("outside");
+        let binding = outside.join(".orbit/tmp/orbit-research/reserved");
+        fs::create_dir_all(binding.parent().unwrap()).unwrap();
+        fs::write(&binding, format!("R999-{BINDING_SECRET}\n")).unwrap();
+        let link = run.linked.join(linked);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(outside.join(linked), &link).unwrap();
+
+        let error = Corpus::open(&run.linked)
+            .unwrap()
+            .validate_delivery(&EXPECTED)
+            .unwrap_err();
+        let message = error.to_string();
+        assert!(!message.contains(BINDING_SECRET), "{linked}: {message}");
+    }
+}
+
+#[test]
+fn validate_refuses_a_binding_below_a_file_without_quoting_it() {
+    let run = run();
+    fs::write(run.linked.join(".orbit"), "R999-file-marker\n").unwrap();
+    let error = Corpus::open(&run.linked)
+        .unwrap()
+        .validate_delivery(&EXPECTED)
+        .unwrap_err();
+    assert!(!error.to_string().contains("file-marker"), "{error}");
+}
+
+#[test]
+fn a_partly_missing_state_path_is_no_binding() {
+    let run = run();
+    fs::create_dir(run.linked.join(".orbit")).unwrap();
+    assert_eq!(reasons(&run, &EXPECTED), [Reason::ResearchUnbound]);
+}
