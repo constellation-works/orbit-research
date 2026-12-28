@@ -1285,6 +1285,45 @@ pub(super) fn call_accept(
 }
 
 #[test]
+fn accept_uses_committed_readme_and_manifest_despite_dirty_primary_files() {
+    for path in [README, "research/R001-study/data/manifest.json"] {
+        let delivered = delivered();
+        delivered.merge_into_primary();
+        let file = delivered.primary.path().join(path);
+        let original = fs::read_to_string(&file).expect("committed file");
+        let edited = if path == README {
+            original.replace("Ran it.", "Ran a different uncommitted method.")
+        } else {
+            let mut manifest: Value = serde_json::from_str(&original).expect("manifest");
+            manifest["inputs"] = json!([]);
+            serde_json::to_string(&manifest).expect("manifest JSON")
+        };
+        assert_ne!(original, edited);
+        fs::write(&file, edited).expect("dirty target");
+        let host = FakeTaskHost::default();
+        host.seed_task_state("task-1", "review", Some("run-1"));
+        let reply = call_accept(delivered.primary.path(), "task-1", "R001", &host);
+        assert_eq!(reply["ok"], true, "{path}: {reply}");
+        let evidence = stored_acceptance(&host);
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(delivered.primary.path())
+            .args(["rev-parse", "HEAD:research/R001-study/README.md"])
+            .output()
+            .expect("committed blob");
+        assert!(output.status.success());
+        assert_eq!(
+            evidence["blob"],
+            String::from_utf8(output.stdout).expect("blob").trim()
+        );
+        assert_eq!(
+            evidence["declared_input_digests"]["input.csv"],
+            "492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b7470"
+        );
+    }
+}
+
+#[test]
 fn accept_preserves_a_preexisting_scratch_file() {
     let delivered = delivered();
     delivered.merge_into_primary();

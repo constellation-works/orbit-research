@@ -61,6 +61,11 @@ impl Research {
         self.store.validate_delivery(expected)
     }
 
+    /// Validate acceptance against the target README and manifest at one HEAD.
+    pub fn validate_committed_delivery(&self, expected: &Expected<'_>) -> Result<DeliveryReport> {
+        self.store.validate_committed_delivery(expected)
+    }
+
     /// Create a record under the next free id of `kind` and commit it. Repeating the
     /// request under the same `key` returns the first receipt.
     pub fn reserve(

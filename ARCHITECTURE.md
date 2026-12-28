@@ -163,9 +163,12 @@ workspace leaf; no workspace crate dependency is permitted.
 - **`accept`** is the plugin's second mutating tool, invoked by an explicit `task_id` and
   `research_id` (not host-attested context: a delivered task need not be the one the caller is
   running under). It reads the task's `status`/`job_run_id` through `orbit.task.show`, refusing
-  unless `status` is `review` or `done`; re-runs `Corpus::validate_delivery` against the bound
-  workspace (the primary checkout, expected to already hold the published commit) with the task's
-  own `job_run_id` as the expected run; and, once that passes, persists `research-acceptance.json`
+  unless `status` is `review` or `done`; runs `Corpus::validate_committed_delivery` against the
+  bound workspace (the primary checkout, expected to already hold the published commit) with the
+  task's own `job_run_id` as the expected run. That is the `validate` gate with one difference: the
+  record's README and `data/manifest.json` are read from the one HEAD commit the evidence names, not
+  from the working tree, so an uncommitted edit to either is never accepted. Once that passes, it
+  persists `research-acceptance.json`
   (record id, blob, commit, per-input artifact digests from `DeliveryReport::artifact_digests`, run
   id) through `orbit.task.artifact.put`. A matching retry is idempotent (`orbit.task.artifact.get`
   finds the same content and writes nothing new); a stored artifact with different content refuses
