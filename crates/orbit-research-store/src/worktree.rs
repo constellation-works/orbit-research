@@ -3,10 +3,9 @@
 //! IDs, commits, or touches any other record.
 
 use serde::Serialize;
-use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::corpus::Corpus;
+use crate::corpus::{Corpus, read_regular};
 use crate::edit::Edit;
 use crate::writer::{
     WriteMode, atomic_write, exclusive_lock, refuse_unsafe_path, safe_create_dirs,
@@ -73,8 +72,13 @@ impl Corpus {
                 ))
             })?;
         let binding = binding_path(self.root());
-        let bound = match fs::read_to_string(&binding) {
-            Ok(bound) => Some(bound.trim().to_owned()),
+        let bound = match read_regular(&binding) {
+            Ok(bytes) => Some(
+                String::from_utf8(bytes)
+                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
+                    .trim()
+                    .to_owned(),
+            ),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
@@ -118,7 +122,7 @@ impl Corpus {
         if record.git_blob != expected_blob {
             // An identical retry finds its own bytes already in place and adopts them.
             let applied = files.iter().all(|(path, text)| {
-                fs::read(self.root().join(path)).ok().as_deref() == Some(text.as_bytes())
+                read_regular(&self.root().join(path)).ok().as_deref() == Some(text.as_bytes())
             });
             if !applied {
                 return Err(Error::Conflict(format!(
@@ -127,7 +131,7 @@ impl Corpus {
             }
         } else {
             changed = files.iter().any(|(path, text)| {
-                fs::read(self.root().join(path)).ok().as_deref() != Some(text.as_bytes())
+                read_regular(&self.root().join(path)).ok().as_deref() != Some(text.as_bytes())
             });
             for (path, text) in &files {
                 let path = self.root().join(path);
