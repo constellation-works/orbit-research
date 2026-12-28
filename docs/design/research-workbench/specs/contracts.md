@@ -193,8 +193,10 @@ from that base, and requires:
   `## Limitations`, `## Next`) are present in order, each non-empty and not
   still holding the reserved stub's text;
 - `data/manifest.json` passes the owner schema;
+- every non-shared input's `name` is a data path under `data/`, digest or not;
 - every input with a declared `sha256` whose bytes are at `data/<name>` matches
-  that digest and any declared `size`. Absent bytes, which are never committed,
+  that digest and any declared `size`. A non-shared input with no declared
+  `sha256` (`null` or omitted), and absent bytes (which are never committed),
   are reported as `unverified_inputs` and do not fail the gate;
 - every reference target exists in the checkout;
 - no record path is absent from the base (no allocated ID), no other record changed

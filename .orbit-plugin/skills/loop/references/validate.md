@@ -29,5 +29,6 @@ read from that base, so a change the run commits itself is still the run's chang
 
 Fix the cause and rerun the job; follow the [validate rule](../SKILL.md#the-loop).
 
-Inputs whose bytes are not in the checkout are reported as `unverified_inputs`, not as
-findings: data bytes are never committed, so only the manifest travels.
+Inputs with no declared digest (`sha256` null or omitted), and inputs whose bytes are not
+in the checkout, are reported as `unverified_inputs`, not as findings: data bytes are
+never committed, so only the manifest travels.

@@ -10,8 +10,9 @@ working tree; local input bytes, when present, are checked there too.
 
 `artifact_digests` contains only hashes computed from bytes available during
 acceptance. `declared_input_digests` records local inputs’ manifest declarations, which are
-not themselves proof of byte verification; `unverified_inputs` names those whose bytes were
-unavailable.
+not themselves proof of byte verification; `unverified_inputs` names the
+non-shared inputs with no declared digest (`sha256` null or omitted) and
+those whose bytes were unavailable.
 
 Shared inputs belong to their own manifest. Job-delivered data bytes are
 normally absent on the primary checkout. `assess` checks the README blob, not data bytes or

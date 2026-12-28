@@ -33,7 +33,9 @@ pub struct Acceptance {
     /// Absent in earlier acceptance artifacts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared_input_digests: Option<BTreeMap<String, String>>,
-    /// Inputs whose bytes were unavailable to the accepting checkout.
+    /// Inputs not verified by the accepting checkout: non-shared inputs with
+    /// no declared digest (`sha256` null or omitted), and inputs whose bytes
+    /// were unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unverified_inputs: Option<Vec<String>>,
 }
