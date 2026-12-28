@@ -12,13 +12,7 @@ const NAME: &str = "orbit-research-writer";
 /// path is physically contained in it. Anything else there is left as found.
 pub(super) fn journal_dir(common: &Path) -> Result<PathBuf> {
     let path = common.join(NAME);
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    match builder.create(&path) {
+    match create_private_dir(&path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error.into()),
@@ -33,4 +27,15 @@ pub(super) fn journal_dir(common: &Path) -> Result<PathBuf> {
         )));
     }
     Ok(path)
+}
+
+/// Create one directory, owner-only on Unix.
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(path)
 }
