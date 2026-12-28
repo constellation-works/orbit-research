@@ -515,37 +515,42 @@ impl Corpus {
         if !clean {
             return;
         }
-        let read = if committed_target {
-            self.read_records_pinning(&self.contract, record)
-        } else {
-            self.read_records(&self.contract, None)
-        };
-        let records = match read {
-            Ok(records) => records,
-            Err(Error::Corpus(issues)) => {
-                // The entry scan already reported badly named entries as
-                // corpus findings; do not name them twice.
-                let reported: BTreeSet<String> = report
-                    .findings
-                    .iter()
-                    .filter(|finding| finding.reason == Reason::CorpusInvalid)
-                    .map(|finding| finding.message.clone())
-                    .collect();
-                let unseen: Vec<_> = issues
-                    .into_iter()
-                    .filter(|issue| !reported.contains(&issue.to_string()))
-                    .collect();
-                if !unseen.is_empty() {
-                    report.fail(Reason::CorpusInvalid, Error::Corpus(unseen).to_string());
-                }
-                return;
-            }
+        let read = match self.read_records_lenient(
+            &self.contract,
+            None,
+            committed_target.then_some(record),
+        ) {
+            Ok(read) => read,
             Err(error) => {
                 report.fail(Reason::CorpusInvalid, error.to_string());
                 return;
             }
         };
-        for current in records.values().filter(|other| other.id != record.id) {
+        if !read.issues.is_empty() {
+            // The entry scan already reported badly named entries as
+            // corpus findings; do not name them twice.
+            let reported: BTreeSet<String> = report
+                .findings
+                .iter()
+                .filter(|finding| finding.reason == Reason::CorpusInvalid)
+                .map(|finding| finding.message.clone())
+                .collect();
+            let unseen: Vec<_> = read
+                .issues
+                .into_iter()
+                .filter(|issue| !reported.contains(&issue.to_string()))
+                .collect();
+            if !unseen.is_empty() {
+                report.fail(Reason::CorpusInvalid, Error::Corpus(unseen).to_string());
+            }
+        }
+        // Skip flawed records: partial reads carry an empty content hash and
+        // already reported their corpus issue above.
+        for current in read
+            .records
+            .values()
+            .filter(|other| other.id != record.id && !read.flawed.contains(&other.id))
+        {
             if committed
                 .get(current.path.as_str())
                 .is_some_and(|before| before.content_sha256 != current.content_sha256)
@@ -562,7 +567,7 @@ impl Corpus {
         // The checker's whole-corpus rules are the catch-all for anything the
         // specific checks above did not already name.
         if report.findings.is_empty()
-            && let Err(error) = validate_records(&records)
+            && let Err(error) = validate_records(&read.records)
         {
             report.fail(Reason::CorpusInvalid, error.to_string());
         }

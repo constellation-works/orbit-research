@@ -24,13 +24,13 @@ pub(crate) struct RecordEntry {
 }
 
 /// The outcome of reading every record without stopping at the first problem.
-struct LenientRead {
-    records: BTreeMap<String, Record>,
-    issues: Vec<CorpusIssue>,
+pub(crate) struct LenientRead {
+    pub(crate) records: BTreeMap<String, Record>,
+    pub(crate) issues: Vec<CorpusIssue>,
     /// Ids of records that could not be read at all.
     unreadable: BTreeSet<String>,
     /// Ids of records in `records` that break the owner schema.
-    flawed: BTreeSet<String>,
+    pub(crate) flawed: BTreeSet<String>,
 }
 
 /// An open corpus: its root directory and the owner schema it is held to.
@@ -159,39 +159,122 @@ impl Corpus {
         Ok((entries, issues))
     }
 
-    /// Parse and schema-check every record, without whole-corpus graph checks.
-    /// Every unreadable record is reported together, not just the first.
-    pub(crate) fn read_records(
+    /// Read every record, keeping what could be read when some cannot. A record
+    /// whose frontmatter parses but breaks the contract still appears among the
+    /// records (and in `flawed`), so its references are checked with the rest;
+    /// no caller may use such a record once any problem is returned. When
+    /// `pinned` is given, the entry at its path contributes that record
+    /// without the working copy being read or decoded; the duplicate-id
+    /// check runs against it as against any other record.
+    pub(crate) fn read_records_lenient(
         &self,
         contract: &Contract,
         committed: Option<&git::read::CommittedView<'_>>,
-    ) -> Result<BTreeMap<String, Record>> {
-        let read = self.read_records_lenient(contract, committed, None)?;
-        if read.issues.is_empty() {
-            Ok(read.records)
-        } else {
-            Err(Error::Corpus(read.issues))
+        pinned: Option<&Record>,
+    ) -> Result<LenientRead> {
+        let mut flawed = BTreeSet::new();
+        let mut records = BTreeMap::new();
+        let mut pinned_substituted = false;
+        let paths = committed.map(|view| view.paths()).transpose()?;
+        let (entries, mut issues, mut unreadable) =
+            self.scan_entries(contract, paths.as_deref())?;
+        for entry in entries {
+            if let Some(pinned) = pinned.filter(|pinned| pinned.path == entry.path) {
+                pinned_substituted = true;
+                if let Some(first) = records
+                    .get(&pinned.id)
+                    .map(|first: &Record| first.path.clone())
+                {
+                    issues.push(CorpusIssue {
+                        path: entry.path,
+                        field: Some("id".into()),
+                        message: format!(
+                            "{} is already used by {first}; ids must be unique",
+                            entry.id
+                        ),
+                    });
+                    continue;
+                }
+                records.insert(pinned.id.clone(), pinned.clone());
+                continue;
+            }
+            let bytes = if let Some(view) = committed {
+                view.bytes(&entry.path)?
+            } else {
+                match self.working_bytes(&entry.path) {
+                    Ok(bytes) => bytes,
+                    // A result directory without its README, or a plain file
+                    // named like one, is one damaged record, not an unreadable
+                    // corpus: name it and keep reading the rest.
+                    Err(Error::Io(error)) => {
+                        issues.push(CorpusIssue {
+                            path: entry.path.clone(),
+                            field: None,
+                            message: unreadable_file(&entry, &error),
+                        });
+                        unreadable.insert(entry.id);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
+            let record = match self.decode_record(contract, &entry, &bytes) {
+                Ok(record) => record,
+                Err(Error::Corpus(found)) => {
+                    issues.extend(found);
+                    match partial_record(&entry, &bytes) {
+                        Some(partial) if !records.contains_key(&entry.id) => {
+                            flawed.insert(entry.id.clone());
+                            records.insert(entry.id.clone(), partial);
+                        }
+                        _ => {
+                            unreadable.insert(entry.id);
+                        }
+                    }
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if let Some(first) = records
+                .get(&record.id)
+                .map(|first: &Record| first.path.clone())
+            {
+                issues.push(CorpusIssue {
+                    path: entry.path,
+                    field: Some("id".into()),
+                    message: format!(
+                        "{} is already used by {first}; ids must be unique",
+                        entry.id
+                    ),
+                });
+                continue;
+            }
+            records.insert(record.id.clone(), record);
         }
-    }
-
-    /// Working-tree records for an acceptance scope check.
-    ///
-    /// `pinned` replaces the working copy at its path without reading it: a
-    /// missing, invalid or symlinked working copy of that one file is not an
-    /// issue, because the caller already checked those bytes. A duplicate id
-    /// is still reported, and every other record is still read from the
-    /// working tree.
-    pub(crate) fn read_records_pinning(
-        &self,
-        contract: &Contract,
-        pinned: &Record,
-    ) -> Result<BTreeMap<String, Record>> {
-        let read = self.read_records_lenient(contract, None, Some(pinned))?;
-        if read.issues.is_empty() {
-            Ok(read.records)
-        } else {
-            Err(Error::Corpus(read.issues))
+        // The scan never named `pinned.path` (for example its directory is
+        // gone): substitute it here, under the same duplicate-id check,
+        // rather than overwriting a colliding record.
+        if let Some(pinned) = pinned.filter(|_| !pinned_substituted) {
+            match records.get(&pinned.id) {
+                Some(first) => issues.push(CorpusIssue {
+                    path: pinned.path.clone(),
+                    field: Some("id".into()),
+                    message: format!(
+                        "{} is already used by {}; ids must be unique",
+                        pinned.id, first.path
+                    ),
+                }),
+                None => {
+                    records.insert(pinned.id.clone(), pinned.clone());
+                }
+            }
         }
+        Ok(LenientRead {
+            records,
+            issues,
+            unreadable,
+            flawed,
+        })
     }
 
     /// One record from its bytes: frontmatter, owner schema, ID and frozen slug.
@@ -406,124 +489,6 @@ impl Corpus {
             }
         }
         Ok((entries, issues, misnamed))
-    }
-
-    /// Read every record, keeping what could be read when some cannot. A record
-    /// whose frontmatter parses but breaks the contract still appears among the
-    /// records (and in `flawed`), so its references are checked with the rest;
-    /// no caller may use such a record once any problem is returned. When
-    /// `pinned` is given, the entry at its path contributes that record
-    /// without the working copy being read or decoded; the duplicate-id
-    /// check runs against it as against any other record.
-    fn read_records_lenient(
-        &self,
-        contract: &Contract,
-        committed: Option<&git::read::CommittedView<'_>>,
-        pinned: Option<&Record>,
-    ) -> Result<LenientRead> {
-        let mut flawed = BTreeSet::new();
-        let mut records = BTreeMap::new();
-        let mut pinned_substituted = false;
-        let paths = committed.map(|view| view.paths()).transpose()?;
-        let (entries, mut issues, mut unreadable) =
-            self.scan_entries(contract, paths.as_deref())?;
-        for entry in entries {
-            if let Some(pinned) = pinned.filter(|pinned| pinned.path == entry.path) {
-                pinned_substituted = true;
-                if let Some(first) = records
-                    .get(&pinned.id)
-                    .map(|first: &Record| first.path.clone())
-                {
-                    issues.push(CorpusIssue {
-                        path: entry.path,
-                        field: Some("id".into()),
-                        message: format!(
-                            "{} is already used by {first}; ids must be unique",
-                            entry.id
-                        ),
-                    });
-                    continue;
-                }
-                records.insert(pinned.id.clone(), pinned.clone());
-                continue;
-            }
-            let bytes = if let Some(view) = committed {
-                view.bytes(&entry.path)?
-            } else {
-                match self.working_bytes(&entry.path) {
-                    Ok(bytes) => bytes,
-                    // A result directory without its README, or a plain file
-                    // named like one, is one damaged record, not an unreadable
-                    // corpus: name it and keep reading the rest.
-                    Err(Error::Io(error)) => {
-                        issues.push(CorpusIssue {
-                            path: entry.path.clone(),
-                            field: None,
-                            message: unreadable_file(&entry, &error),
-                        });
-                        unreadable.insert(entry.id);
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                }
-            };
-            let record = match self.decode_record(contract, &entry, &bytes) {
-                Ok(record) => record,
-                Err(Error::Corpus(found)) => {
-                    issues.extend(found);
-                    match partial_record(&entry, &bytes) {
-                        Some(partial) if !records.contains_key(&entry.id) => {
-                            flawed.insert(entry.id.clone());
-                            records.insert(entry.id.clone(), partial);
-                        }
-                        _ => {
-                            unreadable.insert(entry.id);
-                        }
-                    }
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            if let Some(first) = records
-                .get(&record.id)
-                .map(|first: &Record| first.path.clone())
-            {
-                issues.push(CorpusIssue {
-                    path: entry.path,
-                    field: Some("id".into()),
-                    message: format!(
-                        "{} is already used by {first}; ids must be unique",
-                        entry.id
-                    ),
-                });
-                continue;
-            }
-            records.insert(record.id.clone(), record);
-        }
-        // The scan never named `pinned.path` (for example its directory is
-        // gone): substitute it here, under the same duplicate-id check,
-        // rather than overwriting a colliding record.
-        if let Some(pinned) = pinned.filter(|_| !pinned_substituted) {
-            match records.get(&pinned.id) {
-                Some(first) => issues.push(CorpusIssue {
-                    path: pinned.path.clone(),
-                    field: Some("id".into()),
-                    message: format!(
-                        "{} is already used by {}; ids must be unique",
-                        pinned.id, first.path
-                    ),
-                }),
-                None => {
-                    records.insert(pinned.id.clone(), pinned.clone());
-                }
-            }
-        }
-        Ok(LenientRead {
-            records,
-            issues,
-            unreadable,
-            flawed,
-        })
     }
 }
 
