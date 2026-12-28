@@ -142,9 +142,21 @@ workspace leaf; no workspace crate dependency is permitted.
   refresh asks Orbit again. A cache hit needs no Orbit call, so a cached acceptance stays hidden
   even while Orbit is unreachable: that is by design, because a stored acceptance is immutable
   (`accept` never replaces one) and the blob is part of the key, so an edited README misses. A task
-  with no cache entry that cannot be read is never assumed accepted. Reads and writes check every path component below the workspace with
-  `symlink_metadata` (the state directory, its marker, the `acceptance` directory and the entry) and never
-  follow a symlink; a read also re-verifies that the file's content repeats its key. The cache is
+  with no cache entry that cannot be read is never assumed accepted. Reads and writes check the
+  directories below the workspace with `symlink_metadata`: each component of the state directory must
+  be a directory and its `.layout` marker a regular file in both paths, and the `acceptance`
+  directory must be a directory on a read, while a write creates it only when `symlink_metadata`
+  reports it missing and otherwise leaves an existing non-directory untouched. The entry itself is
+  not checked that way on a read. On Unix it is opened with `O_NOFOLLOW | O_NONBLOCK`, so a symlink
+  final component fails to open instead of being followed and a FIFO cannot block the open; on
+  non-Unix the read falls back to a `symlink_metadata` check that the entry is a regular file before
+  a plain open. Either way, the size and content checks run on the opened descriptor: its metadata
+  must be a regular file of at most 4096 bytes, at most 4097 bytes are read through a bounded `take`
+  (so a file that grows after the metadata check still misses), and the decoded entry's research id,
+  task and blob must repeat the key. A write stages the entry in a synced temporary file in the
+  `acceptance` directory and publishes it with `persist_noclobber`, so an existing entry is left
+  untouched. Those directory checks are pathname-based, so `O_NOFOLLOW` protects only the final
+  component, not a concurrent replacement of an ancestor. The cache is
   trusted local state under the plugin's own write grant, the same trust as the corpus: someone who can write
   `_data/orbit-research-operations/` can plant a well-formed entry that hides a row. It can only hide a
   row, never add one, and `assess` never consults it. The callbacks resolve their identity from
