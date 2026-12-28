@@ -166,7 +166,7 @@ impl Corpus {
         contract: &Contract,
         committed: Option<&git::read::CommittedView<'_>>,
     ) -> Result<BTreeMap<String, Record>> {
-        let read = self.read_records_lenient(contract, committed)?;
+        let read = self.read_records_lenient(contract, committed, None)?;
         if read.issues.is_empty() {
             Ok(read.records)
         } else {
@@ -176,19 +176,17 @@ impl Corpus {
 
     /// Working-tree records for an acceptance scope check.
     ///
-    /// `pinned` replaces the working copy at its path. A missing or invalid
-    /// working copy of that one file is not an issue: the caller already
-    /// checked those bytes. A duplicate id is still reported, and every other
-    /// record is still read from the working tree.
+    /// `pinned` replaces the working copy at its path without reading it: a
+    /// missing, invalid or symlinked working copy of that one file is not an
+    /// issue, because the caller already checked those bytes. A duplicate id
+    /// is still reported, and every other record is still read from the
+    /// working tree.
     pub(crate) fn read_records_pinning(
         &self,
         contract: &Contract,
         pinned: &Record,
     ) -> Result<BTreeMap<String, Record>> {
-        let mut read = self.read_records_lenient(contract, None)?;
-        read.issues
-            .retain(|issue| !replaced_working_copy(issue, &pinned.path));
-        read.records.insert(pinned.id.clone(), pinned.clone());
+        let read = self.read_records_lenient(contract, None, Some(pinned))?;
         if read.issues.is_empty() {
             Ok(read.records)
         } else {
@@ -286,7 +284,7 @@ impl Corpus {
             mut issues,
             unreadable,
             flawed,
-        } = self.read_records_lenient(contract, committed)?;
+        } = self.read_records_lenient(contract, committed, None)?;
         if let Err(Error::Corpus(more)) = validate_readable(&records, &unreadable, &flawed) {
             issues.extend(more);
         }
@@ -413,18 +411,42 @@ impl Corpus {
     /// Read every record, keeping what could be read when some cannot. A record
     /// whose frontmatter parses but breaks the contract still appears among the
     /// records (and in `flawed`), so its references are checked with the rest;
-    /// no caller may use such a record once any problem is returned.
+    /// no caller may use such a record once any problem is returned. When
+    /// `pinned` is given, the entry at its path contributes that record
+    /// without the working copy being read or decoded; the duplicate-id
+    /// check runs against it as against any other record.
     fn read_records_lenient(
         &self,
         contract: &Contract,
         committed: Option<&git::read::CommittedView<'_>>,
+        pinned: Option<&Record>,
     ) -> Result<LenientRead> {
         let mut flawed = BTreeSet::new();
         let mut records = BTreeMap::new();
+        let mut pinned_substituted = false;
         let paths = committed.map(|view| view.paths()).transpose()?;
         let (entries, mut issues, mut unreadable) =
             self.scan_entries(contract, paths.as_deref())?;
         for entry in entries {
+            if let Some(pinned) = pinned.filter(|pinned| pinned.path == entry.path) {
+                pinned_substituted = true;
+                if let Some(first) = records
+                    .get(&pinned.id)
+                    .map(|first: &Record| first.path.clone())
+                {
+                    issues.push(CorpusIssue {
+                        path: entry.path,
+                        field: Some("id".into()),
+                        message: format!(
+                            "{} is already used by {first}; ids must be unique",
+                            entry.id
+                        ),
+                    });
+                    continue;
+                }
+                records.insert(pinned.id.clone(), pinned.clone());
+                continue;
+            }
             let bytes = if let Some(view) = committed {
                 view.bytes(&entry.path)?
             } else {
@@ -478,6 +500,24 @@ impl Corpus {
             }
             records.insert(record.id.clone(), record);
         }
+        // The scan never named `pinned.path` (for example its directory is
+        // gone): substitute it here, under the same duplicate-id check,
+        // rather than overwriting a colliding record.
+        if let Some(pinned) = pinned.filter(|_| !pinned_substituted) {
+            match records.get(&pinned.id) {
+                Some(first) => issues.push(CorpusIssue {
+                    path: pinned.path.clone(),
+                    field: Some("id".into()),
+                    message: format!(
+                        "{} is already used by {}; ids must be unique",
+                        pinned.id, first.path
+                    ),
+                }),
+                None => {
+                    records.insert(pinned.id.clone(), pinned.clone());
+                }
+            }
+        }
         Ok(LenientRead {
             records,
             issues,
@@ -485,13 +525,6 @@ impl Corpus {
             flawed,
         })
     }
-}
-
-/// An issue from the working copy acceptance replaced with `path`.
-///
-/// A duplicate id is a collision with another file, so it stays.
-fn replaced_working_copy(issue: &CorpusIssue, path: &str) -> bool {
-    issue.path == path && !issue.message.contains("ids must be unique")
 }
 
 /// Why a record file named by its directory entry could not be read.

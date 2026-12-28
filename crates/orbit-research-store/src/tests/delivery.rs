@@ -515,3 +515,83 @@ fn acceptance_still_checks_other_working_records_and_local_input_bytes() {
         changed.findings
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn acceptance_keeps_the_pinned_readme_when_the_working_copy_is_a_symlink() {
+    let run = delivered();
+    let head = publish(&run);
+    let root = run.primary.path();
+    let readme = root.join(README);
+    let blob = git(root, &["rev-parse", &format!("HEAD:{README}")]);
+    fs::remove_file(&readme).unwrap();
+    std::os::unix::fs::symlink(root.join("questions/Q001-a-question.md"), &readme).unwrap();
+
+    let accepted = committed_report(root);
+    assert!(accepted.valid(), "{:?}", accepted.findings);
+    assert_eq!(accepted.revision, head);
+    assert_eq!(accepted.blob.as_deref(), Some(blob.as_str()));
+}
+
+#[test]
+fn acceptance_keeps_the_pinned_readme_when_the_working_status_echoes_ids_must_be_unique() {
+    let run = delivered();
+    let head = publish(&run);
+    let root = run.primary.path();
+    let readme = root.join(README);
+    let blob = git(root, &["rev-parse", &format!("HEAD:{README}")]);
+    let text = fs::read_to_string(&readme).unwrap();
+    assert!(text.contains("status: done"), "{text}");
+    fs::write(
+        &readme,
+        text.replace("status: done", "status: \"ids must be unique\""),
+    )
+    .unwrap();
+
+    let delivery = Corpus::open(root)
+        .unwrap()
+        .validate_delivery(&ACCEPTANCE)
+        .unwrap();
+    assert_eq!(finding_reasons(&delivery), [Reason::RecordInvalid]);
+
+    let accepted = committed_report(root);
+    assert!(accepted.valid(), "{:?}", accepted.findings);
+    assert_eq!(accepted.revision, head);
+    assert_eq!(accepted.blob.as_deref(), Some(blob.as_str()));
+}
+
+#[test]
+fn read_records_pinning_reports_a_duplicate_id_when_the_pinned_working_copy_is_unparseable() {
+    let run = delivered();
+    publish(&run);
+    let root = run.primary.path();
+    let corpus = Corpus::open(root).unwrap();
+    let pinned = corpus
+        .committed_snapshot()
+        .unwrap()
+        .records
+        .into_iter()
+        .find(|record| record.id == "R001")
+        .unwrap();
+    assert_eq!(pinned.path, README);
+    fs::write(root.join(README), BROKEN_README).unwrap();
+    let duplicate = root.join("research/R001-zzz-duplicate");
+    fs::create_dir_all(&duplicate).unwrap();
+    fs::write(
+        duplicate.join("README.md"),
+        "---\nid: R001\ntitle: Zzz duplicate\nstatus: done\ntags: []\nderived_from: []\ncreated: 2026-01-01\nupdated: 2026-01-01\ntests: []\n---\n\nDuplicate.\n",
+    )
+    .unwrap();
+
+    let error = corpus
+        .read_records_pinning(&corpus.contract, &pinned)
+        .unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains(
+            "research/R001-zzz-duplicate/README.md: id: R001 is already used by \
+             research/R001-first-study/README.md; ids must be unique"
+        ),
+        "{message}"
+    );
+}
