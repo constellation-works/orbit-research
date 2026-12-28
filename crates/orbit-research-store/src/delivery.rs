@@ -105,8 +105,10 @@ pub struct DeliveryReport {
     pub revision: String,
     /// Everything that keeps the delivery from passing.
     pub findings: Vec<Finding>,
-    /// Manifest inputs with a declared digest whose bytes are not in the
-    /// checkout (data bytes are never committed), so were not verified.
+    /// Manifest inputs that were not verified: a non-shared input with no
+    /// declared digest (`sha256` null or omitted), or one whose declared
+    /// digest's bytes are not in the checkout (data bytes are never
+    /// committed).
     pub unverified_inputs: Vec<String>,
     /// sha256 of each locally-verified manifest input's actual bytes, by
     /// name. A shared input (pointed at `_data/`) carries no entry here: its
@@ -377,14 +379,12 @@ impl Corpus {
             .enumerate()
         {
             // Shared datasets carry their own manifest under `_data/`.
-            let (Some(name), Some(declared)) = (input["name"].as_str(), input["sha256"].as_str())
-            else {
+            let Some(name) = input["name"].as_str() else {
                 continue;
             };
             if input["shared"].is_string() {
                 continue;
             }
-            let data_path = format!("{directory}/data/{name}");
             let unsafe_name = Path::new(name)
                 .components()
                 .any(|part| !matches!(part, std::path::Component::Normal(_)));
@@ -395,6 +395,15 @@ impl Corpus {
                 );
                 continue;
             }
+            let Some(declared) = input["sha256"].as_str() else {
+                // No declared digest (null or omitted, both allowed by the
+                // schema): nothing to verify against, so the input is
+                // unverified rather than a finding, and no digest is
+                // invented for it in either digest map.
+                report.unverified_inputs.push(name.to_owned());
+                continue;
+            };
+            let data_path = format!("{directory}/data/{name}");
             report
                 .declared_input_digests
                 .insert(name.to_owned(), declared.to_owned());
