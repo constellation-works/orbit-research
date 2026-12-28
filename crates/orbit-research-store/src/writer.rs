@@ -13,7 +13,7 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::corpus::Corpus;
+use crate::corpus::{Corpus, open_regular, read_regular};
 use crate::edit::{Assessment, Edit};
 use crate::worktree::WorktreeWrite;
 use crate::{Error, Result, edit, record};
@@ -174,7 +174,7 @@ impl<'a> Writer<'a> {
 
     fn load(&self, key: &str, request_digest: &str) -> Result<Option<ReservationIntent>> {
         let path = self.intent_path(key);
-        let bytes = match fs::read(&path) {
+        let bytes = match read_regular(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
@@ -239,7 +239,7 @@ impl<'a> Writer<'a> {
         {
             return Ok(false);
         }
-        match fs::read(self.corpus.root().join(&intent.path)) {
+        match read_regular(&self.corpus.root().join(&intent.path)) {
             Ok(current) => Ok(self.corpus.hash_bytes(&current)? == expected_blob),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error.into()),
@@ -292,7 +292,7 @@ impl<'a> Writer<'a> {
                 .ok_or_else(|| Error::Invalid("Invalid write path".into()))?;
             safe_create_dirs(self.corpus.root(), parent)?;
             self.check_file(file)?;
-            if fs::read(&path).ok().as_deref() == Some(file.text.as_bytes()) {
+            if read_regular(&path).ok().as_deref() == Some(file.text.as_bytes()) {
                 continue;
             }
             atomic_write(&path, file.text.as_bytes(), file.before.is_some())?;
@@ -315,7 +315,7 @@ impl<'a> Writer<'a> {
     fn check_file(&self, file: &WriteFile) -> Result<()> {
         refuse_unsafe_path(self.corpus.root(), &file.path)?;
         let path = self.corpus.root().join(&file.path);
-        match fs::read(&path) {
+        match read_regular(&path) {
             Ok(bytes)
                 if bytes == file.text.as_bytes()
                     || file
@@ -589,7 +589,11 @@ impl Corpus {
                         "{id} has changed since you read it; run `research show --id {id}` again and use its `git_blob` as the expected blob"
                     )));
                 }
-                let before = fs::read_to_string(self.root().join(&record.path))?;
+                let before =
+                    String::from_utf8(read_regular(&self.safe_path(Path::new(&record.path))?)?)
+                        .map_err(|error| {
+                            Error::Invalid(format!("Invalid UTF-8 record: {error}"))
+                        })?;
                 if self.hash_bytes(before.as_bytes())? != expected_blob {
                     return Err(Error::Conflict(format!(
                         "{id} changed while the revision was being prepared; run `research show --id {id}` again and use its `git_blob` as the expected blob"
@@ -661,12 +665,23 @@ impl Corpus {
 }
 
 pub(crate) fn exclusive_lock(path: &Path) -> Result<File> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path)?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(Error::Invalid("Lock symlink refused".into()));
+    }
+    let lock = options.open(path)?;
+    if !lock.metadata()?.is_file() {
+        return Err(Error::Invalid("Lock must be a regular file".into()));
+    }
     lock.lock_exclusive()?;
     Ok(lock)
 }
@@ -706,10 +721,14 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8], replace: bool) -> Result<(
         .parent()
         .ok_or_else(|| Error::Invalid("Missing parent directory".into()))?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    if replace && path.exists() {
-        temporary
-            .as_file()
-            .set_permissions(fs::metadata(path)?.permissions())?;
+    if replace {
+        match open_regular(path) {
+            Ok(file) => temporary
+                .as_file()
+                .set_permissions(file.metadata()?.permissions())?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
     }
     temporary.write_all(bytes)?;
     temporary.as_file().sync_all()?;

@@ -23,7 +23,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const STATE_PATH: &str = "_data/orbit-research-operations";
@@ -103,15 +103,37 @@ pub(crate) fn is_accepted(workspace: &Path, research_id: &str, task: &str, blob:
         return false;
     }
     let path = directory.join(name);
-    let Ok(metadata) = fs::symlink_metadata(&path) else {
-        return false;
-    };
-    if !metadata.is_file() || metadata.len() > MAX_ENTRY_BYTES {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if !fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         return false;
     }
-    fs::read(&path)
+    let Ok(file) = options.open(&path) else {
+        return false;
+    };
+    if !file
+        .metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() <= MAX_ENTRY_BYTES)
+    {
+        return false;
+    }
+    let mut bytes = Vec::new();
+    if file
+        .take(MAX_ENTRY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() as u64 > MAX_ENTRY_BYTES
+    {
+        return false;
+    }
+    serde_json::from_slice::<Entry>(&bytes)
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<Entry>(&bytes).ok())
         .is_some_and(|stored| stored == wanted)
 }
 

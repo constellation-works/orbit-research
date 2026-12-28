@@ -1357,3 +1357,36 @@ fn an_unchanged_revision_commits_nothing_and_says_so() {
     assert_eq!(git(temp.path(), &["rev-list", "--count", "HEAD"]), commits);
     assert_eq!(serde_json::to_value(&again).unwrap()["changed"], false);
 }
+
+#[cfg(unix)]
+#[test]
+fn writer_lock_rejects_symlinks_and_creates_private_regular_files() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().join("outside");
+    let link = temp.path().join("lock");
+    symlink(&target, &link).unwrap();
+    assert!(crate::writer::exclusive_lock(&link).is_err());
+    assert!(!target.exists());
+    std::fs::remove_file(&link).unwrap();
+    let lock = crate::writer::exclusive_lock(&link).unwrap();
+    assert!(lock.metadata().unwrap().is_file());
+    assert_eq!(lock.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    drop(lock);
+    assert!(crate::writer::exclusive_lock(temp.path()).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn atomic_replace_refuses_symlink_without_touching_target() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().join("target");
+    let link = temp.path().join("record");
+    fs::write(&target, b"keep").unwrap();
+    symlink(&target, &link).unwrap();
+    assert!(crate::writer::atomic_write(&link, b"replacement", true).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"keep");
+}
