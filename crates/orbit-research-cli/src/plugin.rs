@@ -793,7 +793,8 @@ fn evidence_differences(stored: &Acceptance, candidate: &Acceptance) -> Vec<&'st
 /// Persist (or idempotently confirm) `research-acceptance.json` for a
 /// validated delivery. A retry whose evidence identity matches returns the
 /// stored acceptance whatever the current HEAD. Only reachable once
-/// `accept_output` has confirmed the task is `review`/`done` and `validate_delivery` found nothing.
+/// `accept_output` has confirmed the task is `review`/`done` and
+/// `validate_committed_delivery` found nothing.
 fn accept_record(
     workspace_root: &Path,
     research_id: &str,
@@ -865,8 +866,8 @@ fn accept_record(
 }
 
 /// After delivery lands: the task must be `review`/`done` (a failed or
-/// non-terminal run leaves it elsewhere), then `validate_delivery` re-checks
-/// the published commit on the bound workspace before anything is stored.
+/// non-terminal run leaves it elsewhere), then `validate_committed_delivery`
+/// re-checks the published commit on the bound workspace before anything is stored.
 fn accept_output(input: Value, workspace_root: &Path, host: &dyn TaskHost) -> Value {
     let input: AcceptInput = match serde_json::from_value(input) {
         Ok(input) => input,
