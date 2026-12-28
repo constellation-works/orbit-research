@@ -12,10 +12,12 @@
 //! the binary ships exactly the skill directory's files.
 #![cfg(unix)]
 
+mod exec_support;
+
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -64,8 +66,7 @@ impl Harness {
         }
         symlink(BINARY, stub.join("orbit-research")).expect("orbit-research on PATH");
         let orbit = stub.join("orbit");
-        fs::write(&orbit, STUB_ORBIT).expect("stub orbit");
-        fs::set_permissions(&orbit, fs::Permissions::from_mode(0o755)).expect("chmod stub");
+        exec_support::install_executable(&orbit, STUB_ORBIT);
         Self {
             _temp: temp,
             root,

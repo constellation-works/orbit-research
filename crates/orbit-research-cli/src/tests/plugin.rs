@@ -1798,7 +1798,6 @@ fn accept_refuses_an_unknown_task() {
 #[test]
 fn artifact_callback_falls_back_only_on_tool_not_found() {
     use crate::plugin::artifact_call;
-    use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().expect("fixture");
     let script = temp.path().join("orbit");
     let calls = temp.path().join("calls");
@@ -1813,8 +1812,7 @@ printf '%s\n' '{{"content":"stored"}}'
 "#,
         calls.display()
     );
-    fs::write(&script, body).expect("script");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).expect("permissions");
+    super::exec_support::install_executable(&script, &body);
     for action in ["put", "get"] {
         let reply = artifact_call(
             script.to_str().expect("path"),
@@ -1835,11 +1833,10 @@ printf '%s\n' '{{"content":"stored"}}'
         log.contains("orbit.task.artifact.get {\"id\":\"task\",\"path\":\"evidence\"}"),
         "{log}"
     );
-    fs::write(
+    super::exec_support::install_executable(
         &script,
         "#!/bin/sh\necho '{\"code\":\"permission_denied\"}' >&2\nexit 1\n",
-    )
-    .expect("refusal script");
+    );
     assert!(artifact_call(script.to_str().expect("path"), None, "put", json!({}), None).is_err());
     assert_eq!(fs::read_to_string(calls).expect("calls"), log);
 }

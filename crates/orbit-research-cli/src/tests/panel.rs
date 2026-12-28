@@ -990,18 +990,15 @@ fn delivered_corpus(count: usize) -> TempDir {
 /// A stand-in `orbit` that records its pid and then hangs.
 #[cfg(unix)]
 fn hung_orbit(directory: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let pids = directory.join("pids");
     let script = directory.join("orbit");
-    fs::write(
+    super::exec_support::install_executable(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\necho $$ >> '{}'\nexec sleep 60\n",
             pids.display()
         ),
-    )
-    .expect("stub orbit");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    );
     (script, pids)
 }
 
