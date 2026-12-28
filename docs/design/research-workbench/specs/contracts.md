@@ -73,6 +73,13 @@ the worktree's first write binds it to that R. Allocation, commits, and writes t
 any other record refuse with a typed refusal. A caller may assert the mode it
 expects; a mismatch refuses.
 
+Both modes take an exclusive writer lock and wait at most 10 seconds for it.
+On timeout the write refuses with nothing written, and the message names the
+last recorded holder (process id, write mode and age) when that record can be
+read. The record is advisory: it can be stale or absent, is not readable while
+locked on Windows, and never decides ownership. Retry the same request once the
+holder finishes; stopping a hung holder releases the lock.
+
 `revise` and `revise_question` edit Q/H/T in primary mode under an expected blob.
 A field the caller omits keeps its current value; an empty tag list clears the
 tags, and an empty hypothesis or theory body is refused. A revision that leaves

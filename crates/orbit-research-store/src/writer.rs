@@ -2,14 +2,14 @@
 //! revision and assessment, plus the mode every write runs in.
 
 mod commit;
+mod lock;
 
-use fs2::FileExt;
 use orbit_research_common::{Record, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,7 @@ use crate::edit::{Assessment, Edit};
 use crate::worktree::WorktreeWrite;
 use crate::{Error, Result, edit, record};
 
+pub(crate) use lock::{LOCK_DEADLINE, exclusive_lock};
 pub use orbit_research_common::Reservation;
 
 /// Dirty paths listed in a refusal before `+N more`.
@@ -78,7 +79,7 @@ impl ReservationIntent {
 }
 
 /// Where a write runs, detected from the checkout's Git directories.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WriteMode {
     /// The primary checkout: allocates IDs and commits under the writer lock.
@@ -125,7 +126,11 @@ impl<'a> Writer<'a> {
         }
         let state = common.join("orbit-research-writer");
         fs::create_dir_all(&state)?;
-        let lock = exclusive_lock(&state.join("lock"))?;
+        let lock = exclusive_lock(
+            &state.join("lock"),
+            WriteMode::Primary,
+            corpus.lock_deadline,
+        )?;
         corpus.require_open_schema()?;
         Ok(Self {
             corpus,
@@ -662,28 +667,6 @@ impl Corpus {
         }
         Ok(())
     }
-}
-
-pub(crate) fn exclusive_lock(path: &Path) -> Result<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).truncate(false).read(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(not(unix))]
-    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-        return Err(Error::Invalid("Lock symlink refused".into()));
-    }
-    let lock = options.open(path)?;
-    if !lock.metadata()?.is_file() {
-        return Err(Error::Invalid("Lock must be a regular file".into()));
-    }
-    lock.lock_exclusive()?;
-    Ok(lock)
 }
 
 /// Refuse absolute, traversing or symlinked write paths below the corpus root.
