@@ -4,7 +4,7 @@ summary: "How to test the Orbit plugin against real Orbit releases, and what eac
 reader: a maintainer who changes the plugin, or raises the Orbit release it supports
 question: how do I test the plugin against a real Orbit, and what does each test prove?
 created_date: 2026-09-30
-updated_date: 2026-12-26
+updated_date: 2026-12-28
 ---
 
 # Orbit plugin validation
@@ -31,13 +31,13 @@ The supported Orbit range is `>=0.50.0 <1.0.0`. Artifact reads and writes
 prefer `orbit.task.artifact` with an action and fall back to the corresponding
 `orbit.task.artifact.get` or `.put` only on `tool_not_found`; the manifest grants
 all three names. The installed own-session test exercises acceptance and assessment
-on Orbit 0.50.0 and 0.62.0, including installation with those grants.
+on Orbit 0.50.0 and 0.63.0, including installation with those grants.
 
 ## Orbit releases the installed tests run against
 
 The three `--ignored` installed suites (`plugin_v2`, `assess_installed_orbit` and
 `e2e_v1_loop`) run against two checksum-verified Orbit releases: **0.50.0**, the
-manifest's floor (`requires.orbit`), and **0.62.0**, the current release. CI's `plugin`
+manifest's floor (`requires.orbit`), and **0.63.0**, the current release. CI's `plugin`
 job is a matrix over both. It runs `plugin validate`, `plugin test` (the conformance
 goldens) and the three suites for each, `fail-fast` is off and a failure on either
 release fails the job.
@@ -56,10 +56,12 @@ runs it, so the floor moved.
 Download a release, check it against the release's
 `orbit-checksums.txt`, and point the suites at the binary. Each suite makes its own
 HOME, Orbit root, corpus and plugin export, so nothing in your Orbit installation is
-read or changed, and it behaves the same on a developer machine and a bare runner:
+read or changed, and it behaves the same on a developer machine and a bare runner. On
+macOS, set `TMPDIR` to a short path such as `/tmp/or` first: Orbit refuses a broker socket
+path over 103 bytes, and `e2e_v1_loop` exceeds it in the default temporary folder:
 
 ```sh
-v=0.62.0   # or 0.50.0
+v=0.63.0   # or 0.50.0
 curl --fail --location --output orbit.tar.gz \
   https://github.com/constellation-works/orbit/releases/download/v$v/orbit-x86_64-unknown-linux-gnu.tar.gz
 mkdir orbit-$v && tar -xzf orbit.tar.gz -C orbit-$v orbit   # check the sha256 first
