@@ -572,13 +572,13 @@ fn the_fixture_probe_times_out_and_reaps_a_stuck_child() {
     let started_path = temp.path().join("grandchild-started");
     let survived = temp.path().join("grandchild-survived");
     let script = format!(
-        "#!/bin/sh\n( : > {}; sleep 0.3; : > {} ) &\nwait\n",
+        "#!/bin/sh\n( : > {}; sleep 2; : > {} ) &\nwait\n",
         shell_quote(&started_path),
         shell_quote(&survived),
     );
     let stuck = probe_script(&temp, "stuck", &script);
     let probe_started = Instant::now();
-    let error = exec_support::probe_executable(&stuck, Duration::from_millis(100))
+    let error = exec_support::probe_executable(&stuck, Duration::from_secs(1))
         .expect_err("a probe that never exits times out");
     assert!(error.contains("timed out"), "{error}");
     assert!(started_path.exists(), "the script's grandchild started");
