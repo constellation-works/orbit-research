@@ -12,10 +12,11 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 const PROBE_ARGUMENT: &str = "--etxtbsy-probe";
@@ -25,6 +26,86 @@ const ETXTBSY: i32 = 26;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 const PROBE_POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Own a probe process group until the leader has been reaped.
+struct ProbeChild {
+    child: Child,
+    reaped: bool,
+}
+
+impl ProbeChild {
+    fn signal_group(&self) -> io::Result<()> {
+        let group = libc::pid_t::try_from(self.child.id()).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "probe process group is out of range",
+            )
+        })?;
+        // SAFETY: this child was spawned as the leader of this process group
+        // and has not been reaped while this method is called.
+        let result = unsafe { libc::killpg(group, libc::SIGKILL) };
+        if result == 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+
+    /// Observe exit without reaping the leader, then sweep and reap the group.
+    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        let child_id = libc::id_t::try_from(self.child.id()).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidData, "probe child id is out of range")
+        })?;
+        // SAFETY: `info` is an output buffer and zero is a valid initial value
+        // for the platform's siginfo_t representation.
+        let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+        // SAFETY: `info` is writable and `child_id` names this live, owned child.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child_id,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: waitid initialized the siginfo_t output buffer.
+        if unsafe { info.si_pid() } == 0 {
+            return Ok(None);
+        }
+
+        self.sweep_and_wait().map(Some)
+    }
+
+    /// Kill any surviving group member before reaping the leader.
+    fn sweep_and_wait(&mut self) -> io::Result<ExitStatus> {
+        let sweep_result = self.signal_group();
+        let wait_result = self.child.wait();
+        if wait_result.is_ok() {
+            self.reaped = true;
+        }
+        sweep_result?;
+        wait_result
+    }
+}
+
+impl Drop for ProbeChild {
+    fn drop(&mut self) {
+        if self.reaped {
+            return;
+        }
+        let _ = self.signal_group();
+        if self.child.wait().is_ok() {
+            self.reaped = true;
+        }
+    }
+}
 
 /// Write `script` (which must start with a `#!` line) as an executable at `path`.
 /// The script answers `--etxtbsy-probe` with an immediate success, before any
@@ -54,21 +135,25 @@ pub fn install_executable(path: &Path, script: &str) {
 /// Probe `path` with [`PROBE_ARGUMENT`] until it exits successfully.
 ///
 /// The whole probe, including `ETXTBSY` spawn retries, is bounded by
-/// `timeout`. A child that has not exited by the deadline, or cannot be
-/// waited on, is killed and reaped before the failure is reported. An exit
-/// that is not successful is a probe failure, never a pass.
+/// `timeout`. Every spawned child leads its own process group. Its group is
+/// swept before the child is reaped on normal exit, timeout, wait error or
+/// unwind. An exit that is not successful is a probe failure, never a pass.
 pub fn probe_executable(path: &Path, timeout: Duration) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     loop {
-        let mut child = match Command::new(path)
-            .arg(PROBE_ARGUMENT)
-            .current_dir("/")
-            .env_clear()
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
+        let spawn_result = {
+            let mut command = Command::new(path);
+            command
+                .arg(PROBE_ARGUMENT)
+                .current_dir("/")
+                .env_clear()
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn()
+        };
+        let mut child = match spawn_result {
             Err(error) if error.raw_os_error() == Some(ETXTBSY) => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
@@ -86,7 +171,10 @@ pub fn probe_executable(path: &Path, timeout: Duration) -> Result<(), String> {
                     path.display()
                 ));
             }
-            Ok(child) => child,
+            Ok(child) => ProbeChild {
+                child,
+                reaped: false,
+            },
         };
 
         loop {
@@ -98,8 +186,6 @@ pub fn probe_executable(path: &Path, timeout: Duration) -> Result<(), String> {
                 Ok(None) => {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
-                        let _ = child.kill();
-                        let _ = child.wait();
                         return Err(format!(
                             "probe of {} timed out after {timeout:?}",
                             path.display()
@@ -108,8 +194,6 @@ pub fn probe_executable(path: &Path, timeout: Duration) -> Result<(), String> {
                     std::thread::sleep(remaining.min(PROBE_POLL_INTERVAL));
                 }
                 Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
                     return Err(format!(
                         "probe of {} failed while waiting: {error}",
                         path.display()
