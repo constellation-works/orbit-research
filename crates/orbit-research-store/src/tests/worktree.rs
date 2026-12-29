@@ -314,6 +314,7 @@ fn a_contended_worktree_write_times_out_naming_the_holder_and_succeeds_after_rel
     assert!(git(&run.linked, &["status", "--porcelain"]).is_empty());
     assert!(!lock.with_file_name("reserved").exists());
 
+    holder.unlock().expect("holder releases lock");
     drop(holder);
     let outcome = corpus.revise("R001", &old, &result()).unwrap();
     assert!(matches!(outcome, WriteOutcome::Worktree(write) if write.changed));

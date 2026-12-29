@@ -354,6 +354,7 @@ fn a_contended_request_log_times_out_naming_the_holder_and_succeeds_after_releas
         BYTES
     );
 
+    holder.unlock().expect("holder releases lock");
     drop(holder);
     let log = corpus
         .request_log()
@@ -456,6 +457,7 @@ fn a_contended_preparation_times_out_naming_the_holder_and_succeeds_after_releas
         fs::read(old.join(format!("{KEY}.json"))).expect("unchanged original receipt"),
         BYTES
     );
+    holder.unlock().expect("holder releases lock");
     drop(holder);
 
     // After release, preparation succeeds, moves the receipt, and leaves its

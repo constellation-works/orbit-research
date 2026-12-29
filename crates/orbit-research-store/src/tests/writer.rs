@@ -1436,6 +1436,7 @@ fn a_contended_primary_write_times_out_naming_the_holder_and_succeeds_after_rele
     assert!(git(temp.path(), &["status", "--porcelain"]).is_empty());
     assert_eq!(entries(), saved, "no intent saved");
 
+    holder.unlock().expect("holder releases lock");
     drop(holder);
     assert!(!reserve().unwrap().replayed);
     assert!(reserve().unwrap().replayed);
