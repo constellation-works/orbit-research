@@ -1797,7 +1797,7 @@ fn accept_refuses_an_unknown_task() {
 #[cfg(unix)]
 #[test]
 fn artifact_callback_falls_back_only_on_tool_not_found() {
-    use crate::plugin::artifact_call;
+    use crate::plugin::{CallError, artifact_call};
     let temp = tempfile::tempdir().expect("fixture");
     let script = temp.path().join("orbit");
     let calls = temp.path().join("calls");
@@ -1833,10 +1833,29 @@ printf '%s\n' '{{"content":"stored"}}'
         log.contains("orbit.task.artifact.get {\"id\":\"task\",\"path\":\"evidence\"}"),
         "{log}"
     );
-    super::exec_support::install_executable(
-        &script,
-        "#!/bin/sh\necho '{\"code\":\"permission_denied\"}' >&2\nexit 1\n",
+
+    // The legacy endpoint would succeed here, so a wrong fallback is visible
+    // in the result as well as in the call log.
+    let denied_calls = temp.path().join("denied-calls");
+    let body = format!(
+        r#"#!/bin/sh
+printf '%s %s\n' "$3" "$5" >> '{}'
+if [ "$3" = orbit.task.artifact ]; then
+  printf '%s\n' '{{"code":"permission_denied"}}' >&2
+  exit 1
+fi
+printf '%s\n' '{{"content":"stored"}}'
+"#,
+        denied_calls.display()
     );
-    assert!(artifact_call(script.to_str().expect("path"), None, "put", json!({}), None).is_err());
-    assert_eq!(fs::read_to_string(calls).expect("calls"), log);
+    super::exec_support::install_executable(&script, &body);
+    let reply = artifact_call(script.to_str().expect("path"), None, "put", json!({}), None);
+    assert!(
+        matches!(&reply, Err(CallError::Failed(message)) if message.contains("permission_denied")),
+        "{reply:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(denied_calls).expect("calls"),
+        "orbit.task.artifact {\"action\":\"put\"}\n"
+    );
 }
