@@ -2,7 +2,7 @@
 title: Research Workbench — Decisions
 owner: astra
 created_date: 2026-12-05
-updated_date: 2026-12-26
+updated_date: 2026-12-28
 status: Draft
 feature: research-workbench
 doc_role: decisions
@@ -63,3 +63,19 @@ All three designs began in one commit on 2026-09-20. The workbench comes first b
 **Principles:** CP-4 over CP-3: a project folder written only to look like other repositories would hold a vision that nobody has.
 
 **Cost:** a reader who wants the direction of the whole tool finds no page for it.
+
+## Path checks trust the writers they share a checkout with
+
+**Recorded:** 2026-12-28 · Deviates from `STD-05@4 §R7`, under which a check and the operation it guards share one resolution of the path.
+
+For the records and the state it keeps in a checkout, the tool checks the directories on a path for links, then opens the path by name. It refuses a link in the last component, by opening without following links or by checking first. It does not hold the checked directories open, so the check assumes that no other process replaces one of them in the meantime. That is the limit the [design](2_design.md#5-concerns--honest-limitations) already states: other writers must cooperate, and path checks are not a hostile-filesystem sandbox. A process with the tool's own rights gains nothing by replacing a directory: it can already read and write everything the tool can.
+
+The alternative was to open every directory in turn and work relative to its handle, in each read, write, rename and sync. That needs a new dependency or unsafe code on every path. Look again before the tool works in a checkout while another user or a less trusted process can write to it.
+
+A new workspace's target directory and a file named on the command line are used as the user gave them; this decision does not cover them.
+
+**Code anchors:** `crates/orbit-research-store/src/writer/journal.rs::journal_dir`, `crates/orbit-research-store/src/worktree.rs::read_binding`
+
+**Principles:** CP-4 over CP-3: handles in every file operation cost far more than they would protect here.
+
+**Cost:** a reviewer cannot hold a change here to all of `STD-05 §R7`; only its rule on links in the last component binds in full.
