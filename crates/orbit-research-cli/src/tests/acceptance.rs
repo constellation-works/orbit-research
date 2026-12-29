@@ -2,17 +2,13 @@
 //! `orbit` executable. Neither needs a real Orbit installation or plugin.
 
 #[cfg(unix)]
-#[path = "../../tests/exec_support/mod.rs"]
-mod exec_support;
-
-#[cfg(unix)]
 mod fake_orbit {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
 
-    use super::exec_support;
     use super::*;
+    use crate::tests::exec_support;
 
     struct Workspace(tempfile::TempDir);
 
