@@ -547,6 +547,10 @@ fn probe_script(temp: &tempfile::TempDir, name: &str, body: &str) -> PathBuf {
     path
 }
 
+fn shell_quote(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+
 #[test]
 fn the_fixture_probe_reports_success_and_nonzero_exit() {
     let temp = tempfile::tempdir().expect("private probe directory");
@@ -565,14 +569,30 @@ fn the_fixture_probe_reports_success_and_nonzero_exit() {
 #[test]
 fn the_fixture_probe_times_out_and_reaps_a_stuck_child() {
     let temp = tempfile::tempdir().expect("private probe directory");
-    let stuck = probe_script(&temp, "stuck", "#!/bin/sh\nexec sleep 60\n");
-    let started = Instant::now();
-    let error = exec_support::probe_executable(&stuck, Duration::from_millis(100))
+    let started_path = temp.path().join("grandchild-started");
+    let survived = temp.path().join("grandchild-survived");
+    let script = format!(
+        "#!/bin/sh\n( : > {}; sleep 2; : > {} ) &\nwait\n",
+        shell_quote(&started_path),
+        shell_quote(&survived),
+    );
+    let stuck = probe_script(&temp, "stuck", &script);
+    let probe_started = Instant::now();
+    let error = exec_support::probe_executable(&stuck, Duration::from_secs(1))
         .expect_err("a probe that never exits times out");
     assert!(error.contains("timed out"), "{error}");
+    assert!(started_path.exists(), "the script's grandchild started");
+    let observation_deadline = Instant::now() + Duration::from_secs(3);
+    while !survived.exists() && Instant::now() < observation_deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "the stuck child was killed and reaped, not awaited for its 60s"
+        !survived.exists(),
+        "the grandchild survived after the probe timed out"
+    );
+    assert!(
+        probe_started.elapsed() < Duration::from_secs(10),
+        "the stuck process group was swept instead of awaiting the grandchild"
     );
 }
 
