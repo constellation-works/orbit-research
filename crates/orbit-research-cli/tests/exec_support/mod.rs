@@ -22,6 +22,10 @@ const PROBE_ARGUMENT: &str = "--etxtbsy-probe";
 
 const ETXTBSY: i32 = 26;
 
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+const PROBE_POLL_INTERVAL: Duration = Duration::from_millis(10);
+
 /// Write `script` (which must start with a `#!` line) as an executable at `path`.
 /// The script answers `--etxtbsy-probe` with an immediate success, before any
 /// of its own logic runs, so probing never touches the test's recorded state.
@@ -44,23 +48,73 @@ pub fn install_executable(path: &Path, script: &str) {
     }
     fs::rename(&temporary, path).expect("publish script");
 
-    let deadline = Instant::now() + Duration::from_secs(10);
+    probe_executable(path, PROBE_TIMEOUT).expect("probe script");
+}
+
+/// Probe `path` with [`PROBE_ARGUMENT`] until it exits successfully.
+///
+/// The whole probe, including `ETXTBSY` spawn retries, is bounded by
+/// `timeout`. A child that has not exited by the deadline, or cannot be
+/// waited on, is killed and reaped before the failure is reported. An exit
+/// that is not successful is a probe failure, never a pass.
+pub fn probe_executable(path: &Path, timeout: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
     loop {
-        match Command::new(path)
+        let mut child = match Command::new(path)
             .arg(PROBE_ARGUMENT)
             .current_dir("/")
             .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
+            .spawn()
         {
-            Err(error) if error.raw_os_error() == Some(ETXTBSY) && Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(10));
+            Err(error) if error.raw_os_error() == Some(ETXTBSY) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(format!(
+                        "probe of {} timed out after {timeout:?} waiting to spawn: {error}",
+                        path.display()
+                    ));
+                }
+                std::thread::sleep(remaining.min(PROBE_POLL_INTERVAL));
+                continue;
             }
-            result => {
-                result.expect("probe script");
-                return;
+            Err(error) => {
+                return Err(format!(
+                    "probe of {} failed to spawn: {error}",
+                    path.display()
+                ));
+            }
+            Ok(child) => child,
+        };
+
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => {
+                    return Err(format!("probe of {} failed with {status}", path.display()));
+                }
+                Ok(None) => {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(format!(
+                            "probe of {} timed out after {timeout:?}",
+                            path.display()
+                        ));
+                    }
+                    std::thread::sleep(remaining.min(PROBE_POLL_INTERVAL));
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "probe of {} failed while waiting: {error}",
+                        path.display()
+                    ));
+                }
             }
         }
     }
