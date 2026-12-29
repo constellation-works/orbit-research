@@ -49,9 +49,11 @@ impl ProbeChild {
         }
         let error = io::Error::last_os_error();
         match error.raw_os_error() {
-            // Nothing is left to stop. macOS answers EPERM instead of success
-            // when every member has already exited and awaits reaping.
-            Some(libc::ESRCH | libc::EPERM) => Ok(()),
+            Some(libc::ESRCH) => Ok(()),
+            // macOS answers EPERM instead of success when every member has
+            // already exited and awaits reaping. Elsewhere it means a survivor.
+            #[cfg(target_os = "macos")]
+            Some(libc::EPERM) => Ok(()),
             _ => Err(error),
         }
     }

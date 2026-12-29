@@ -582,7 +582,7 @@ fn the_fixture_probe_times_out_and_reaps_a_stuck_child() {
         .expect_err("a probe that never exits times out");
     assert!(error.contains("timed out"), "{error}");
     assert!(started_path.exists(), "the script's grandchild started");
-    let observation_deadline = Instant::now() + Duration::from_secs(2);
+    let observation_deadline = Instant::now() + Duration::from_secs(3);
     while !survived.exists() && Instant::now() < observation_deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
