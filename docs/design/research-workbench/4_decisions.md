@@ -68,9 +68,11 @@ All three designs began in one commit on 2026-09-20. The workbench comes first b
 
 **Recorded:** 2026-12-28 · Deviates from `STD-05@4 §R7`, under which a check and the operation it guards share one resolution of the path.
 
-The tool checks the directories on a path for links, then opens the path by name, and never follows a link in the last component. It does not hold the checked directories open, so the check assumes that no other process replaces one of them in the meantime. That is the limit the [design](2_design.md#5-concerns--honest-limitations) already states: other writers must cooperate, and path checks are not a hostile-filesystem sandbox. A process that can replace a directory in the checkout can already write there directly, so closing the gap would protect nothing from it.
+For the records and the state it keeps in a checkout, the tool checks the directories on a path for links, then opens the path by name. It refuses a link in the last component, by opening without following links or by checking first. It does not hold the checked directories open, so the check assumes that no other process replaces one of them in the meantime. That is the limit the [design](2_design.md#5-concerns--honest-limitations) already states: other writers must cooperate, and path checks are not a hostile-filesystem sandbox. A process with the tool's own rights gains nothing by replacing a directory: it can already read and write everything the tool can.
 
-The alternative was to open every directory in turn and work relative to its handle, in each read, write, rename and sync. That needs a new dependency or unsafe code on every path. Look again before the tool works in a directory that someone else can write to.
+The alternative was to open every directory in turn and work relative to its handle, in each read, write, rename and sync. That needs a new dependency or unsafe code on every path. Look again before the tool works in a checkout while another user or a less trusted process can write to it.
+
+A new workspace's target directory and a file named on the command line are used as the user gave them; this decision does not cover them.
 
 **Code anchors:** `crates/orbit-research-store/src/writer/journal.rs::journal_dir`, `crates/orbit-research-store/src/worktree.rs::read_binding`
 
