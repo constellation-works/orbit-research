@@ -565,7 +565,7 @@ fn the_fixture_probe_reports_success_and_nonzero_exit() {
 #[test]
 fn the_fixture_probe_times_out_and_reaps_a_stuck_child() {
     let temp = tempfile::tempdir().expect("private probe directory");
-    let stuck = probe_script(&temp, "stuck", "#!/bin/sh\nsleep 60\n");
+    let stuck = probe_script(&temp, "stuck", "#!/bin/sh\nexec sleep 60\n");
     let started = Instant::now();
     let error = exec_support::probe_executable(&stuck, Duration::from_millis(100))
         .expect_err("a probe that never exits times out");
