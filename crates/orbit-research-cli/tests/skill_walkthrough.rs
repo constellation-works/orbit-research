@@ -17,9 +17,10 @@ mod exec_support;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const SKILL: &str = include_str!("../../../.orbit-plugin/skills/loop/SKILL.md");
 
@@ -535,4 +536,58 @@ fn the_binary_ships_exactly_the_skill_directory() {
         files.len(),
         "the skill links no reference that does not exist"
     );
+}
+
+/// An executable script at `temp/<name>`, written without the installer's
+/// probe prefix so the probe sees exactly `body`.
+fn probe_script(temp: &tempfile::TempDir, name: &str, body: &str) -> PathBuf {
+    let path = temp.path().join(name);
+    fs::write(&path, body).expect("probe script");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod probe script");
+    path
+}
+
+#[test]
+fn the_fixture_probe_reports_success_and_nonzero_exit() {
+    let temp = tempfile::tempdir().expect("private probe directory");
+    let passing = probe_script(&temp, "passing", "#!/bin/sh\nexit 0\n");
+    assert_eq!(
+        exec_support::probe_executable(&passing, Duration::from_secs(5)),
+        Ok(())
+    );
+
+    let failing = probe_script(&temp, "failing", "#!/bin/sh\nexit 7\n");
+    let error = exec_support::probe_executable(&failing, Duration::from_secs(5))
+        .expect_err("a nonzero probe exit is a failure");
+    assert!(error.contains("exit status: 7"), "{error}");
+}
+
+#[test]
+fn the_fixture_probe_times_out_and_reaps_a_stuck_child() {
+    let temp = tempfile::tempdir().expect("private probe directory");
+    let stuck = probe_script(&temp, "stuck", "#!/bin/sh\nexec sleep 60\n");
+    let started = Instant::now();
+    let error = exec_support::probe_executable(&stuck, Duration::from_millis(100))
+        .expect_err("a probe that never exits times out");
+    assert!(error.contains("timed out"), "{error}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the stuck child was killed and reaped, not awaited for its 60s"
+    );
+}
+
+#[test]
+fn install_executable_publishes_a_working_script() {
+    let temp = tempfile::tempdir().expect("private probe directory");
+    let path = temp.path().join("fixture");
+    // The probe answers `--etxtbsy-probe` with exit 0 before the script's own
+    // `exit 3`, so installation succeeds; the script itself still runs.
+    exec_support::install_executable(&path, "#!/bin/sh\nexit 3\n");
+    let probe = Command::new(&path)
+        .arg("--etxtbsy-probe")
+        .status()
+        .expect("run the probe argument");
+    assert!(probe.success(), "{probe:?}");
+    let plain = Command::new(&path).status().expect("run the script");
+    assert_eq!(plain.code(), Some(3), "{plain:?}");
 }
