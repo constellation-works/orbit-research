@@ -28,14 +28,18 @@ env:
 
 jobs:
   test:
-    # A run for another label is skipped. It must not carry the check's name, or the skip would
-    # hide an earlier red result.
-    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'mac-ci' && 'Other label (no Mac run)' || 'Test (macos-latest)' }}
+    # GitHub does not fill in the matrix name of a skipped job. A skip is therefore listed as
+    # "Test (${{ matrix.os }})" and never hides an earlier result of "Test (macos-latest)". If
+    # that check ever becomes required, a pull request without the label would wait for it.
+    name: Test (${{ matrix.os }})
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'labeled' && github.event.label.name == 'mac-ci') ||
       (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'mac-ci'))
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [macos-latest]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # v1; Rust 1.89.0
