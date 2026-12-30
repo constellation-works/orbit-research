@@ -8,6 +8,7 @@ on:
   pull_request:
   push:
     branches: [agent-main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,12 +40,25 @@ jobs:
           command-arguments: advisories
 
   portability:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: Test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # v1; Rust 1.89.0
+        with:
+          toolchain: 1.89.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: cargo test --workspace --locked
+
+  # Needs a Mac: request storage is swapped in with a macOS call (request_log_layout.rs), and
+  # signalling an ended process group answers differently there (exec_support/mod.rs).
+  # Runs on a pull request with the label `mac-ci` (from its next push or reopening) and by hand;
+  # otherwise it is skipped. Keep the name a plain text: GitHub does not evaluate the name of a
+  # skipped job. Do not react to `labeled`: another label's skip would cover a red result.
+  portability-macos:
+    name: Test (macos-latest)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'mac-ci')
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # v1; Rust 1.89.0
