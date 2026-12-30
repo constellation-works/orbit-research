@@ -1,0 +1,45 @@
+name: CI (macOS)
+
+# Runs only on a pull request with the label `mac-ci`, or by hand:
+#   gh workflow run mac.yml --ref <branch or tag>
+# Needs a Mac: request storage is swapped in with a macOS call (request_log_layout.rs), and
+# signalling an ended process group answers differently there (exec_support/mod.rs).
+# This is a separate workflow because it reacts to labels, which must not start the Linux jobs.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A label added while the pull request opens starts a second run; keep the newer one. A run for
+# another label gets a group of its own, so it cancels nothing.
+concurrency:
+  group: >-
+    mac-${{ github.event.pull_request.number || github.run_id }}-${{
+    github.event.action == 'labeled' && github.event.label.name != 'mac-ci' && github.run_id || 'mac-ci' }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    # A run for another label is skipped. It must not carry the check's name, or the skip would
+    # hide an earlier red result.
+    name: ${{ github.event.action == 'labeled' && github.event.label.name != 'mac-ci' && 'Other label (no Mac run)' || 'Test (macos-latest)' }}
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'mac-ci') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'mac-ci'))
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # v1; Rust 1.89.0
+        with:
+          toolchain: 1.89.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: cargo test --workspace --locked
