@@ -20,8 +20,8 @@ A local research workbench for canonical Observatory Markdown records, with a CL
 - Lint every crate and target with `make clippy` (warnings denied); only the CLI crate also denies `unwrap`. Find the lint policy in `[workspace.lints]` in [`Cargo.toml`](Cargo.toml) and in [`clippy.toml`](clippy.toml).
 - Check names, layout and the vendored standards with `make check-source-style`; `make test` runs it too.
 - Run `./scripts/check-agent-context.sh --self-test` alongside `sh docs/standards/check.sh` when changing instruction files, CI gates, or standards configuration.
-- Run the Mac tests (`Test (macos-latest)`) for Mac-only code: put the label `mac-ci` on the pull request. Without the label they are skipped.
-- Before tagging a release, run `gh workflow run mac.yml --ref <branch>` with the exact release commit at the head of that branch, and wait for green. A skipped Mac check never counts.
+- For Mac-only code, put the label `mac-ci` on the pull request before a push: `Test (macos-latest)` is skipped without it.
+- Before tagging a release, run `gh workflow run ci.yml --ref <branch>` with the exact release commit at the head of that branch, and wait for green. A skipped Mac check never counts.
 - Report commands and outcomes at handoff — passed, failed, not run — never "tested".
 
 ## Code
